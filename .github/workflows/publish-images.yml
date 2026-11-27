@@ -54,6 +54,8 @@ jobs:
           context: .
           file: middleware/Dockerfile
           platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=skai-middleware
+          cache-to: type=gha,scope=skai-middleware,mode=max,ignore-error=true
           push: true
           tags: ${{ env.SKAI_IMAGE_PREFIX }}-middleware:${{ github.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -63,6 +65,8 @@ jobs:
         with:
           context: ./dsh-server
           platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=skai-dsh
+          cache-to: type=gha,scope=skai-dsh,mode=max,ignore-error=true
           push: true
           tags: ${{ env.SKAI_IMAGE_PREFIX }}-dsh:${{ github.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
