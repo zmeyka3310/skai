@@ -9,7 +9,8 @@ syntax = "proto3";
    to get a random token */
 
 // HTTP(POST): $API_BASE/sendMessage
-// Client does this on message send
+// Client does this on message send and recieves
+// the same data structure for a reply
 message IngressMessage {
     string text = 1;
     bool client = 2;
