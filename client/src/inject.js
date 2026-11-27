@@ -33,6 +33,8 @@ function resolveConfig() {
   return {
     apiBase: injected.apiBase || (script && script.dataset.apiBase) || '/api',
     operatorHref: injected.operatorHref || (script && script.dataset.operatorHref) || undefined,
+    // demo — прежний интерфейс на локальном сценарии, live — он же поверх middleware
+    mode: injected.mode || (script && script.dataset.mode) || undefined,
   };
 }
 
