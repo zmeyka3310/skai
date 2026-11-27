@@ -7,6 +7,10 @@ services:
     image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-middleware:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
     restart: unless-stopped
     labels:
+      traefik.docker.network: skai-ingress
+      traefik.http.routers.skai-api.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && (Path(`/api`) || PathPrefix(`/api/`))'
+      traefik.http.routers.skai-api.entrypoints: websecure
+      traefik.http.routers.skai-api.tls.certresolver: letsencrypt
       com.centurylinklabs.watchtower.enable: "true"
       com.centurylinklabs.watchtower.scope: skai
   dsh:
@@ -16,6 +20,27 @@ services:
     labels:
       com.centurylinklabs.watchtower.enable: "true"
       com.centurylinklabs.watchtower.scope: skai
+  traefik:
+    image: docker.io/library/traefik:v3.8.0
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.letsencrypt.acme.email=${TRAEFIK_ACME_EMAIL:?Set TRAEFIK_ACME_EMAIL}
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - ingress
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - traefik-acme:/letsencrypt
   watchtower:
     profiles: [autoupdate]
     image: docker.io/nickfedor/watchtower:1.24.2
@@ -30,3 +55,12 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./deploy/.watchtower-docker:/config:ro
+
+networks:
+  ingress:
+    external: false
+    name: skai-ingress
+    driver: bridge
+
+volumes:
+  traefik-acme:

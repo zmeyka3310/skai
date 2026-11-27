@@ -66,6 +66,13 @@ jobs:
           push: true
           tags: ${{ env.SKAI_IMAGE_PREFIX }}-dsh:${{ github.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+      - name: Tag both images as latest
+        env:
+          MIDDLEWARE_DIGEST: ${{ steps.middleware.outputs.digest }}
+          DSH_DIGEST: ${{ steps.dsh.outputs.digest }}
+        run: |
+          docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-middleware:latest" "${SKAI_IMAGE_PREFIX}-middleware@${MIDDLEWARE_DIGEST}"
+          docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-dsh:latest" "${SKAI_IMAGE_PREFIX}-dsh@${DSH_DIGEST}"
       - name: Promote both images to deploy
         if: vars.SKAI_PROMOTE_DEPLOY == 'true'
         env:
