@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+/************************/
+// Client to middleware //
+/************************/
+
+/* OVERALL: Client on page load if no Bearer token
+   is present, sends a $API_BASE/whoami
+   to get a random token */
+
+// HTTP(POST): $API_BASE/sendMessage
+// Client does this on message send
+message IngressMessage {
+    string text = 1;
+    bool client = 2;
+    optional bytes media = 3;
+}
+
+// HTTP(GET): $API_BASE/history
+// Client does this on page load
+message IngressHistory {
+    repeated IngressMessage history = 1;
+}
+// END //
+
+
+/*********************/
+// Middleware to dsh //
+/*********************/
+
+/* OVERALL: middleware converts a Bearer token to
+   a u64 uid from local KV cache
+   (this is auth without auth) */
+
+// Middlware classifies each IngressMessage
+enum DshCategory {
+    // Off-topic message guaranteed not related
+    // to internet provider support
+    ABUSE = 0;
+    // Only if the user is obviously done talking
+    END = 1;
+    /// Categories
+    // Internet provider tech-support
+    TECH_SUPPORT = 2;
+    // Billing specific for an existing customer
+    BILLING = 3;
+    // Looking to connect / exploring  prices/services
+    SALES = 4;
+    // User wants to talk to a human
+    HUMAN = 5;
+}
+
+// HTTP(POST): $API_BASE/sendMessage
+// Middleware sends this if category != ABUSE
+message DshMessage {
+    IngressMessage message = 1;
+    DshCategory category = 2;
+    uint64 uid = 3;
+}
+
+// HTTP(GET): $API_BASE/history
+// Middleware forwards this mindlessly
+message DshHistory {
+    repeated IngressMessage history = 1;
+    uint64 uid = 2;
+}
+
+// END //
