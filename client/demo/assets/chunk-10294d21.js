@@ -1,0 +1,1 @@
+import{g as l}from"./chunk-68685b45.js";function c(u){const t=l(!1),r=l();async function s(n,a){t.value=!0,r.value=void 0,(a||u)?.();try{await n()}catch(e){r.value=e.resultMessage||e.message,(a||u)?.(e)}finally{t.value=!1}}function o(n,a){return function(...e){return s(n.bind(this,...e),a)}}return{load:s,error:r,loadWrapper:o,loading:t}}export{c as u};

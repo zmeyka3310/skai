@@ -1,0 +1,1 @@
+let n=null;const a=[];function l(){return new Promise((r,i)=>{if(n)return r(n);let e=5;const t=setInterval(()=>{try{n=new Infrared("/stat/"),clearInterval(t),a.forEach(f=>n&&f(n)),r(n)}catch{e--,e<=0&&(clearInterval(t),i(new Error("infrared initialization failed")))}},100)})}function o(r){a.push(r),n&&r(n)}function s(){return n}export{s as a,l as i,o};

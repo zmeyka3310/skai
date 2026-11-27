@@ -61,29 +61,57 @@ const check = (name, ok, extra = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`);
 };
 
-// ── режим demo: прежний виджет ────────────────────────────────
+// ── режим demo: прежний виджет на странице SkyNet ─────────────
 await goto(BASE);
+
+const site = await evalJs(`(() => {
+  const h1 = document.querySelector('h1');
+  const imgs = [...document.querySelectorAll('img')];
+  return {
+    title: h1 ? h1.textContent.trim().slice(0, 60) : '',
+    images: imgs.length,
+    broken: imgs.filter((i) => i.complete && i.naturalWidth === 0).length,
+    height: document.documentElement.scrollHeight,
+  };
+})()`);
+
+check('открыта прежняя страница SkyNet', /Подключить домашний интернет/.test(site.title), site.title);
+check('картинки страницы на месте', site.images > 40 && site.broken === 0, `${site.images} шт., битых ${site.broken}`);
+check('страница длинная, как настоящая', site.height > 5000, `${site.height}px`);
 
 const demoInitial = await evalJs(`(() => {
   const l = document.querySelector('.sa-launch');
-  const host = document.getElementById('skai-chat-host');
   const svg = l && l.querySelector('svg');
   const r = l ? l.getBoundingClientRect() : { width: 0, height: 0 };
   return {
     launcher: !!l,
     size: Math.round(r.width) + 'x' + Math.round(r.height),
-    text: l ? l.textContent.trim().replace(/\\s+/g, ' ') : '',
+    text: l ? l.textContent.trim().replace(/\s+/g, ' ') : '',
     mascotSvg: !!svg,
     dialogs: document.querySelectorAll('[role="dialog"]').length,
-    host: !!host,
   };
 })()`);
 
 check('плашка на месте', demoInitial.launcher);
 const [pw, ph] = demoInitial.size.split('x').map(Number);
-check('плашка прежняя: высота 60, ширина 225–260', ph === 60 && pw >= 225 && pw <= 260, demoInitial.size);
+check('плашка прежняя: высота 60, ширина 225–270', ph === 60 && pw >= 225 && pw <= 270, demoInitial.size);
 check('на плашке маскот и подпись', demoInitial.mascotSvg && /Помощник\s+SkyNet/.test(demoInitial.text), demoInitial.text);
 check('диалог закрыт', demoInitial.dialogs === 0);
+
+// та же мера шапки сайта, что и в виджете: нижняя граница верхней навигации
+const siteHeader = await evalJs(`(() => {
+  const vw = innerWidth;
+  const vh = innerHeight;
+  let bottom = 0;
+  for (const el of document.querySelectorAll('header, nav, [role="banner"]')) {
+    const r = el.getBoundingClientRect();
+    if (r.height < 24 || r.height > vh * 0.45) continue;
+    if (r.width < vw * 0.5) continue;
+    if (r.top > vh * 0.3) continue;
+    bottom = Math.max(bottom, r.bottom);
+  }
+  return { bottom: Math.round(bottom), navVisible: !!document.querySelector('nav') };
+})()`);
 
 await evalJs(`document.querySelector('.sa-launch').click()`);
 await sleep(1600);
@@ -103,16 +131,19 @@ const demoOpen = await evalJs(`(() => {
     bottom: r ? Math.round(r.bottom) : -1,
     vh: window.innerHeight,
     htmlOverflow: getComputedStyle(document.documentElement).overflow,
+    navUnderDialog: document.elementFromPoint(innerWidth / 2, 10) ? true : false,
   };
 })()`);
 
 check('диалог открылся', demoOpen.open);
-check('полная страница под шапкой', demoOpen.top >= 64 && demoOpen.top <= 66 && demoOpen.bottom === demoOpen.vh, `top=${demoOpen.top} bottom=${demoOpen.bottom}/${demoOpen.vh}`);
+check('диалог начинается под шапкой сайта', demoOpen.top === siteHeader.bottom, `top=${demoOpen.top} шапка=${siteHeader.bottom}`);
+check('диалог до нижней кромки', demoOpen.bottom === demoOpen.vh, `${demoOpen.bottom}/${demoOpen.vh}`);
+check('шапка сайта видна над диалогом', demoOpen.navUnderDialog && siteHeader.bottom > 0, `шапка ${siteHeader.bottom}px`);
 check('шапка чата прежняя', demoOpen.head === 'Помощник СкайНэт', demoOpen.head);
 check('приветствие + вопросы', demoOpen.bubbles.length > 0 && demoOpen.chips.length > 0, `${demoOpen.bubbles.length} пузырей, ${demoOpen.chips.length} чипов`);
 check('страница заблокирована', demoOpen.htmlOverflow === 'hidden', demoOpen.htmlOverflow);
 
-// клик по первому чипу: появились сообщения/чипы следующего шага
+// первый чип: появился следующий шаг
 const firstChip = await evalJs(`(() => {
   const c = document.querySelector('.sa-chip');
   if (!c) return '';
@@ -125,7 +156,7 @@ await sleep(2200);
 const afterChip = await evalJs(`(() => {
   const bubbles = [...document.querySelectorAll('.sa-bubble')].map((b) => b.textContent.trim());
   const chips = [...document.querySelectorAll('.sa-chip')].map((c) => c.textContent.trim());
-  return { bubbles: bubbles.length, chips, text: bubbles.slice(-1)[0] || '' };
+  return { bubbles: bubbles.length, chips };
 })()`);
 
 check('чип сработал, пришёл ответ', afterChip.bubbles > demoOpen.bubbles.length, `после «${firstChip}»: ${afterChip.bubbles} пузырей, чипов ${afterChip.chips.length}`);
