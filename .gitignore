@@ -1,6 +1,9 @@
 # runtime state (sessions, audit, DSH home, attachments, signals, experiments)
 var/
 
+# per-task working trees for parallel agents (docs/13)
+worktrees/
+
 # local caches (pip/hf/npm)
 .cache/
 

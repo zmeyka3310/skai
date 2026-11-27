@@ -31,7 +31,9 @@
 | [docs/10-TESTING.md](docs/10-TESTING.md) | матрица тестов, фейки, e2e, live smoke |
 | [docs/11-OPERATIONS.md](docs/11-OPERATIONS.md) | env, запуск, логи, состояние, runbook |
 | [docs/12-ROADMAP.md](docs/12-ROADMAP.md) | фазы и критерии приёмки |
-| [docs/13-AGENT-COLLAB.md](docs/13-AGENT-COLLAB.md) | координация нескольких агентов через файлы на VPS |
+| [docs/13-AGENT-COLLAB.md](docs/13-AGENT-COLLAB.md) | координация нескольких агентов через файлы на VPS (папка и worktree на задачу) |
+| [docs/14-DEPLOY.md](docs/14-DEPLOY.md) | Docker, разворот одним скриптом, нативный режим |
+| [docs/15-INTERFACES.md](docs/15-INTERFACES.md) | все точки соприкосновения: контракты, коды, таймауты, тесты |
 | [docs/REVIEW.md](docs/REVIEW.md) | чек-лист ревью Phase 1 |
 | [docs/citations.md](docs/citations.md) | внешние источники (Jev, jev-style, DSH) |
 | [docs/adr/](docs/adr/) | архитектурные решения 0001–0009 |
@@ -63,6 +65,9 @@
 - A/B промптов — по сессиям: вариантные сниппеты в envelope, исходы в аудите.
 - Несколько агентов работают над репозиторием на VPS и общаются через файлы папки
   координации (`collab/` + `var/collab/`), протокол — [docs/13-AGENT-COLLAB.md](docs/13-AGENT-COLLAB.md).
+  У каждой задачи своя папка и своё рабочее дерево (git worktree).
+- Деплой — Docker Compose и **один скрипт**: `./deploy/install.sh` (или `--native`),
+  см. [docs/14-DEPLOY.md](docs/14-DEPLOY.md).
 
 ## Требования (для будущего запуска)
 
@@ -72,6 +77,7 @@
 - Python ≥ 3.10; ~2 ГБ диска для текстового классификатора, до ~6 ГБ с image-моделью 2B
   (опционально).
 - `~/.dsh` и `~/.npm` не используются: всё состояние и кэши живут в репозитории (`var/`, `.cache/`).
+- Docker 24+ и Compose v2 — для основного способа деплоя (нативный режим — без Docker).
 
 ## Вне scope первой поставки
 

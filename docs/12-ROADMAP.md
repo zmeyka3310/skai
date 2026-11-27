@@ -9,7 +9,7 @@
 
 ### Phase 1 — документация
 
-**Deliverables:** `docs/00–13`, `docs/adr/0001–0011`, `README.md`, `.env.example`,
+**Deliverables:** `docs/00–15`, `docs/adr/0001–0014`, `README.md`, `.env.example`,
 `docs/REVIEW.md`, `docs/citations.md`.
 
 **Acceptance:**
@@ -24,17 +24,19 @@
 
 **Deliverables:** `content/**` (taxonomy, policy, copy, experiments, data, skills —
 каркас), `src/domain` (mock SkyNet), `src/contracts`, `test/unit/data`, `test/unit/domain`,
-`scripts/collab.mjs` + `collab/` скелет, `scripts/doctor.mjs`.
+`scripts/collab.mjs` (папка+worktree+порты) + `collab/` скелет, `scripts/doctor.mjs`,
+**Docker-скелет**: `docker/{gateway.Dockerfile,compose.yaml}`, `deploy/{install,status,logs,smoke}.sh`.
 
 **Acceptance:** инварианты данных зелёные; availability-функция покрыта всеми парами
 дом×тариф; router_lookup/address-валидация покрыты тестами; collab-протокол (claim/перехват/
-handoff/doctor) покрыт тестами.
+handoff/worktree/порты/doctor) и гейт «внешнее ревью требует сабагент-ревью» покрыты тестами.
 
 ### Phase 3 — классификатор и модель
 
 **Deliverables:** `src/classify` (каскад, systemone-клиент, heuristic, questions), `src/normalize`
-(PII), `classifier/**` (setup/serve/status/smoke, manifest, requirements), фейковый
-systemone + image-фикстуры, `test/contract/classifier`.
+(PII), `classifier/**` (setup/serve/status/smoke, manifest, requirements),
+`docker/classifier.Dockerfile` + сервис в compose, фейковый systemone + image-фикстуры,
+`test/contract/classifier`.
 
 **Acceptance:** каскад и деградации зелёные; image-триаж pass/drop/retake/ask/unavailable;
 фикстуры классификации (≥80) и изображений (≥40) проходят с заданными порогами;
@@ -62,7 +64,8 @@ systemone + image-фикстуры, `test/contract/classifier`.
 ### Phase 6 — виджет, демо, фото
 
 **Deliverables:** `apps/gateway/web/**` (виджет, демо, маскот), `POST /api/attachments`,
-фото-флоу с image-триажом, 👍/👎, dev-эндпоинты экспериментов, live smoke.
+фото-флоу с image-триажом, 👍/👎, dev-эндпоинты экспериментов, live smoke;
+`deploy/{update,uninstall}.sh`, профиль `tls` (Caddy), проверка one-script на чистом VPS.
 
 **Acceptance:** демо-сценарий §4 проходит в браузере; видео/скриншоты; a11y-чек;
 CSP/санитизация; live-прогон с ключом (если доступен).
@@ -70,7 +73,8 @@ CSP/санитизация; live-прогон с ключом (если дост
 ### Phase 7 — голосовой шов, хардненинг, синхронизация
 
 **Deliverables:** `src/channels/contracts`, `NullTranscriber`, `docs/09` актуализирован,
-`scripts/check-docs.mjs`, ротация логов, security-чек, финальный acceptance.
+`scripts/check-docs.mjs`, ротация логов, security-чек, финальный acceptance;
+`deploy/systemd/*` и `install.sh --native`.
 
 **Acceptance:** `node --test test/` + `check-docs` зелёные; `doctor.mjs` на чистой машине;
 отчёт о верификации (что проверено/что нет); docs соответствуют коду.
@@ -82,6 +86,7 @@ CSP/санитизация; live-прогон с ключом (если дост
 - Нет новых внешних зависимостей без согласования.
 - Нет PII/секретов в аудите и координации.
 - `scripts/doctor.mjs` проходит; `check-docs.mjs` не находит расхождений.
+- `deploy/install.sh` на чистом VPS поднимает сервис и проходит `smoke.sh`.
 
 ## 4. Демо-сценарий (приёмка кейса)
 

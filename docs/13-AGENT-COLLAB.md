@@ -1,76 +1,83 @@
 # 13 — Координация нескольких агентов через файлы на VPS
 
-Этот документ описывает, как несколько агентов работают над **репозиторием** (разработка и
-эксплуатация) на VPS и общаются через файлы в папке координации. Это не runtime-архитектура
-продукта: агенты продукта (DSH) обсуждаются в [04-DSH.md](04-DSH.md). Если позже понадобится
-мультиагентность **в рантайме** (например, DSH subagents), это будет отдельное решение —
-см. §10.
+Несколько агентов работают над **репозиторием** на VPS и общаются через файлы папки
+координации. Каждая задача получает **свою папку** — и в координации, и в рабочем дереве
+(git worktree). Это не runtime-архитектура продукта: агенты продукта (DSH) — в
+[04-DSH.md](04-DSH.md). Runtime-мультиагентность (DSH subagents), если понадобится, —
+отдельное решение (§11).
 
 Детали VPS (путь, состав агентов, транспорт, расписание) будут предоставлены позже; протокол
-ниже стабилен и настраивается через env. Незаполненные места помечены **TBD**.
+стабилен и настраивается через env. Незаполненные места помечены **TBD**.
 
 ## 1. Принципы
 
-1. **Один владелец на задачу.** В любой момент у задачи ровно один агент-владелец.
-2. **Scope путей.** Задача объявляет, какие файлы/каталоги она меняет; вне scope — только чтение.
-3. **Атомарные записи.** Никаких «дописываний в общий файл»: временный файл в той же папке →
-   `rename`. Журналы — append-only (один писатель на файл).
-4. **Файлы — источник истины.** Доска задач, claim'ы, ревью и решения живут в файлах; чат/переписка
-   вторичны.
-5. **Провал задачи не блокирует остальных.** Брошенный claim истекает по TTL и перехватывается
-   с записью в журнал.
-6. **Ревью до done.** Ни одна задача не закрывается без ревью вторым агентом.
-7. **Без секретов и PII** в папке координации.
+1. **Одна задача = одна папка.** Карточка, журнал, доказательства и ревью живут внутри
+   `collab/tasks/T-000N-<slug>/`; рабочее дерево — отдельная папка `worktrees/T-000N/`.
+2. **Один владелец на задачу.** В любой момент у задачи ровно один агент-владелец.
+3. **Scope путей.** Задача объявляет изменяемые файлы/каталоги; вне scope — только чтение.
+4. **Атомарные записи.** Временный файл в той же папке → `rename`; журналы — append-only.
+5. **Файлы — источник истины.** Доска, claim'ы, ревью, решения — в файлах.
+6. **Провал задачи не блокирует остальных.** Брошенный claim истекает по TTL и перехватывается.
+7. **Ревью до done.** Ни одна задача не закрывается без ревью вторым агентом.
+8. **Без секретов и PII** в папке координации.
 
 ## 2. Раскладка
 
 ```
-collab/                        # git-tracked: общая доска и история
-  README.md                    # короткая инструкция для агента (ссылка на этот документ)
-  agents/<agent>.md            # профиль агента: роль, зона, текущий фокус
-  tasks/T-0001-<slug>.md       # карточка задачи (frontmatter + текст)
-  tasks/T-0001/journal-*.md    # append-only журнал хода работы (по агенту/дате)
-  reviews/T-0001-<agent>.md    # вердикт ревьюера
-  decisions/D-0001-<slug>.md   # решения (ADR-lite), на которые ссылаются задачи
-var/collab/                    # gitignored: runtime-состояние координации
-  claims/T-0001.lock           # атомарный claim (JSON)
-  status/<agent>.json          # heartbeat: задача, ветка, commit, ts
-  inbox/<agent>/*.md           # входящие сообщения (потребляются и уходят в archive/)
-  archive/                     # обработанные inbox-сообщения и старые claim'ы
-  locks/                       # служебные блокировки (миграции, генераторы)
+collab/                                  # git-tracked: доска и история
+  README.md                              # короткая инструкция
+  agents/<agent>.md                      # профиль агента
+  tasks/T-0001-<slug>/                   # ПАПКА ЗАДАЧИ
+    TASK.md                              # карточка (frontmatter + текст)
+    journal/<ts>-<agent>.md              # append-only журнал работы
+    evidence/                            # тесты/логи/скриншоты (пути, не байты в git)
+    reviews/<reviewer>.md                # вердикты ревью
+    notes/<ts>-<agent>.md                # handoff/вопросы, не вошедшие в журнал
+  decisions/D-0001-<slug>.md             # решения (ADR-lite)
+worktrees/T-0001/                        # рабочее дерево задачи (git worktree, gitignored)
+var/collab/                              # runtime-состояние координации (gitignored)
+  claims/T-0001.lock                     # атомарный claim (JSON)
+  status/<agent>.json                    # heartbeat
+  ports/T-0001.json                      # выделенные порты задачи
+  inbox/<agent>/*.md                     # входящие (потом archive/)
+  archive/                               # обработанные inbox и старые claim'ы
 ```
 
-`SKAI_COLLAB_DIR` переопределяет `collab/` (если на VPS папка вынесена вне репозитория);
-runtime-состояние всегда рядом: `<collab>/.state` либо `var/collab/` (выбирается в setup).
-Папка координации не пересекается с runtime-состоянием продукта (`var/state`, `var/audit`).
+`SKAI_COLLAB_DIR` переопределяет `collab/`; `SKAI_TASKS_DIR` — `worktrees/`
+(на VPS можно `SKAI_TASKS_DIR=/srv/skai-tasks`); runtime-состояние — `var/collab/`.
+Папка координации не пересекается с runtime продукта (`var/state`, `var/audit`).
 
-## 3. Идентичность агента
+## 3. Рабочая папка задачи
 
-`collab/agents/<agent>.md`:
+Рекомендуемый режим для параллельных агентов — **отдельный git worktree на задачу**:
 
-```markdown
----
-agent: agent-a
-host: vps-1
-capabilities: [backend, classifier, docs]
-focus: [T-0001, T-0004]
-joined: 2026-11-27T10:00:00Z
----
-Коротко: чем занимаюсь, чего не трогаю, как со мной связаться (inbox).
+```
+worktrees/T-0001/          ← git worktree add -b task/T-0001
+  (полная копия репозитория, своя ветка)
 ```
 
-`agent` — `[a-z0-9-]{1,32}`, уникален; совпадает с `SKAI_AGENT_ID`. Агент без профиля
-не берёт задачи (кроме чтения и ревью по приглашению).
+Правила:
+
+- worktree создаётся при claim и удаляется при `done`/`cancelled` (`git worktree remove`);
+  ветка остаётся до merge;
+- агент работает **только** в своей папке задачи; общий клон — read-only (чтение доков/соседей);
+- `.env` в worktree — свой (не коммитится), секреты не копируются между задачами;
+- тесты/серверы — на **выделенных портах** задачи (`var/collab/ports/T-0001.json`,
+  диапазон по номеру задачи), чтобы параллельные прогоны не конфликтовали;
+- если VPS не позволяет worktree (общий FS без git) — режим `--no-worktree`:
+  работа в общем клоне под claim, scope обязателен, конфликты — через координатора.
 
 ## 4. Карточка задачи
+
+`collab/tasks/T-0001-<slug>/TASK.md`:
 
 ```markdown
 ---
 id: T-0001
 title: Image-триаж в классификаторе
-status: todo            # todo | claimed | in_progress | review | blocked | done | cancelled
+status: todo            # todo | claimed | in_progress | self_review | review | blocked | done | cancelled
 owner: null
-scope:                  # эксклюзивные пути записи
+scope:
   - src/classify/**
   - content/policy.json
   - docs/02-CLASSIFIER.md
@@ -79,83 +86,111 @@ acceptance:
   - "drop/retake/pass/ask покрыты юнит-тестами"
   - "e2e: мем не доходит до DSH"
 branch: task/T-0001
+worktree: worktrees/T-0001
+ports: [8787, 8765]
 created: 2026-11-27T10:00:00Z
 updated: 2026-11-27T10:00:00Z
 ---
 ## Контекст
 Ссылки на docs/…
 ## План
-## Заметки / handoff
-## Доказательства
-Тесты, логи, скриншоты (пути, не байты).
+## Итог
+Ссылки на evidence/ и коммиты.
 ```
 
-Правила:
-
-- `scope` — минимальный; смежные правки — новая задача или согласование через inbox.
-- `acceptance` — проверяемые пункты; ревьюер закрывает задачу только по ним.
-- `depends_on` — задачи должны быть `done` до claim.
-- Карточка меняется только владельцем или ревьюером (и только поля `status/owner/updated`
-  и раздел «Заметки»); журнал — append-only, чтобы не конфликтовать.
+`status/owner/updated` меняет владелец или ревьюер; журнал — append-only, чтобы не
+конфликтовать.
 
 ## 5. Жизненный цикл
 
 ```mermaid
 stateDiagram-v2
   [*] --> todo
-  todo --> claimed: claim (O_EXCL lock)
-  claimed --> in_progress: первый коммит/запись
+  todo --> claimed: claim (O_EXCL lock + worktree + ports)
+  claimed --> in_progress: первый коммит
   in_progress --> blocked: внешняя блокировка
   blocked --> in_progress: разблокировано
-  in_progress --> review: acceptance выполнен + evidence
-  review --> in_progress: changes (ревьюер)
-  review --> done: approve + merge
+  in_progress --> self_review: acceptance + evidence + сабагент-ревью
+  self_review --> in_progress: findings (blocking)
+  self_review --> review: сабагент-ревью пройдено
+  review --> in_progress: changes
+  review --> done: approve + merge + cleanup worktree
   claimed --> todo: отказ/истечение claim
-  in_progress --> todo: handoff
-  done --> [*]
+  in_progress --> todo: handoff (worktree сохраняется)
 ```
 
 ### 5.1 Claim
 
-Атомарно создать `var/collab/claims/<id>.lock` с `O_CREAT|O_EXCL|O_WRONLY`, содержимое:
+1. Проверить `status` (только `todo|blocked`), `depends_on` (все `done`), свежесть чужого lock.
+2. Атомарно создать `var/collab/claims/T-0001.lock`
+   (`O_CREAT|O_EXCL|O_WRONLY`): `{taskId, agent, pid, host, ts, scope}`.
+3. `git worktree add -b task/T-0001 worktrees/T-0001` (или `--no-worktree`).
+4. Выделить порты: `var/collab/ports/T-0001.json` (атомарно; если занят — следующий диапазон).
+5. `status: claimed`, `owner`, журнал `journal/<ts>-<agent>.md`.
 
-```json
-{"taskId":"T-0001","agent":"agent-a","pid":1234,"host":"vps-1",
- "ts":"2026-11-27T10:02:11Z","scope":["src/classify/**"]}
-```
-
-- Успех → `status: claimed`, `owner: agent-a`, запись в журнал `journal-<ts>-agent-a.md`.
-- Файл существует и свежий (`now - ts < SKAI_COLLAB_CLAIM_TTL_MIN`) → отказ: «задача занята».
-- Файл существует и протух → агент пишет в `var/collab/inbox/<owner>/stale-<ts>.md`,
-  переименовывает старый lock в `archive/claims/<id>-<ts>.json`, создаёт новый; в журнал —
-  строка о перехвате (кто, когда, почему).
-- Задача в статусе `review|done|cancelled` — claim запрещён.
+Lock свежий (`now - ts < SKAI_COLLAB_CLAIM_TTL_MIN`, 30 мин) → отказ «задача занята».
+Протух → inbox старому владельцу, старый lock в `archive/`, создание нового + запись
+о перехвате. `review|done|cancelled` — claim запрещён.
 
 ### 5.2 Heartbeat
 
-`var/collab/status/<agent>.json` обновляется каждые ≤5 минут:
+`var/collab/status/<agent>.json` каждые ≤5 минут:
+`{agent, taskId, branch, worktree, lastCommit, ts, state}`.
 
-```json
-{"agent":"agent-a","taskId":"T-0001","branch":"task/T-0001",
- "lastCommit":"abc1234","ts":"2026-11-27T10:07:00Z","state":"in_progress"}
+### 5.3 Сабагент-ревью (обязательно до внешнего ревью)
+
+**Правило:** прежде чем отдать задачу внешнему ревьюеру (человеку или другому агенту),
+владелец обязан провести ревью сабагентом в свежем контексте. Это ловит слепые зоны автора
+и фиксирует, что проверка была.
+
+Как:
+
+1. Владелец запускает сабагента (DSH `subagent`/`subagent_fork` или внешний агент) с
+   промптом: путь к папке задачи, `git diff main...task/T-0001`, acceptance из карточки,
+   ссылки на `docs/`, что проверить (scope, тесты, PII, контракты из
+   [15-INTERFACES.md](15-INTERFACES.md), доки).
+2. Сабагент работает в **read-only** (не меняет код), возвращает структурированный отчёт.
+3. Отчёт сохраняется: `reviews/subagent-<agent>-<ts>.md`:
+
+```markdown
+---
+task: T-0001
+reviewer: subagent-<name>
+kind: subagent        # обязательный маркер
+verdict: pass         # pass | changes  (changes = есть blocking findings)
+date: 2026-11-27T10:45:00Z
+---
+## Что проверял
+- diff, acceptance, тесты, доки, контракты T02/T05/T06
+## Findings
+- [blocking] … (файл:строка, почему)
+- [non-blocking] …
+## Что запускал
+- `node --test test/…`
 ```
 
-`scripts/collab.mjs doctor` проверяет: протухшие claim'ы, расхождение `status`/lock,
-агенты без heartbeat, задачи в `review` без ревьюера.
+4. Владелец исправляет `blocking`-находки, записывает в журнал, при необходимости гоняет
+   сабагента повторно (новый файл с новым ts).
+5. Только после этого `status: review` и приглашение внешнему ревьюеру.
 
-### 5.3 Handoff
+Правила:
 
-Агент, который не может продолжить, обязан:
+- сабагент **независим** от автора: не он писал код и не он же выносит финальный вердикт;
+- сабагент не имеет права писать в `scope` и не закрывает задачу;
+- если инструмент сабагента недоступен, владелец пишет причину в `notes/` и эскалирует
+  вопрос координатору; `doctor` помечает задачу как `review-without-subagent` (не блокирует
+  merge, но требует явного решения координатора);
+- внешний ревьюер первым делом проверяет наличие `reviews/subagent-*` и что `blocking`
+  закрыты (см. §5.5).
 
-1. дописать `journal-<ts>-<agent>.md`: что сделано, какие файлы изменены, что осталось,
-   известные проблемы, следующий шаг;
-2. поставить `status: todo` и `owner: null`;
-3. удалить lock;
-4. положить сообщение в `inbox` следующего владельца (если известен).
+### 5.4 Handoff
 
-### 5.4 Review
+Дописать журнал: сделано/изменено/осталось/риски/следующий шаг; `status: todo`, `owner: null`;
+lock удалить; worktree **не** удалять (следующий владелец продолжит); сообщение в inbox.
 
-Ревьюер — другой агент (не автор). Файл `reviews/T-0001-<reviewer>.md`:
+### 5.5 Внешнее ревью
+
+Ревьюер — другой агент/человек. `collab/tasks/T-0001-<slug>/reviews/<reviewer>.md`:
 
 ```markdown
 ---
@@ -164,20 +199,20 @@ reviewer: agent-b
 verdict: changes      # approve | changes
 date: 2026-11-27T11:00:00Z
 ---
-## Проверено
+- [x] сабагент-ревью есть (`reviews/subagent-*`) и blocking закрыты
 - [x] scope соблюдён
 - [x] acceptance выполнен
-- [x] docs обновлены
-- [x] тесты/линт зелёные
+- [x] docs обновлены (включая 15-INTERFACES при изменении контракта)
+- [x] тесты зелёные
 ## Замечания
 ```
 
-`approve` → владелец (или ревьюер) ставит `done`, merge; `changes` → `in_progress`,
-owner остаётся/меняется, замечания — в журнал.
+`approve` → merge ветки, `status: done`, `git worktree remove worktrees/T-0001`,
+освободить порты; `changes` → `in_progress`, замечания в журнал.
 
-## 6. Сообщения между агентами
+## 6. Сообщения
 
-Inbox — файлы `var/collab/inbox/<agent>/<ts>-<from>-<slug>.md`:
+Inbox `var/collab/inbox/<agent>/<ts>-<from>-<slug>.md`:
 
 ```markdown
 ---
@@ -187,62 +222,79 @@ ts: 2026-11-27T10:20:00Z
 task: T-0001
 kind: question   # question | handoff | review-request | decision | fyi
 ---
-Текст. Ссылки на файлы репозитория, не байты.
+Текст + ссылки на файлы репозитория.
 ```
 
-Правила: адресат читает inbox при старте и каждые N минут, обрабатывает и переносит в
-`archive/` (ack). Секреты/PII запрещены. Сообщения не заменяют карточку задачи.
+Адресат читает при старте и каждые N минут, обрабатывает → `archive/`. Секреты/PII запрещены.
 
 ## 7. Запись файлов и git
 
-- Атомарная запись: `<file>.tmp.<pid>` → `fsync` → `rename`; права — обычные.
-- Append-only журналы и `*.jsonl` — один писатель (владелец задачи).
-- Git: одна задача = одна ветка `task/T-000N`; коммиты `T-000N: <кратко>`; маленькие коммиты;
-  запрещён force-push общих веток; merge только после `approve`.
-- Перед коммитом: `node --test test/`, проверка секретов, отсутствие `var/` в индексе.
-- Конфликт «два агента хотят один файл» → координатор (или автор более ранней задачи)
-  устанавливает порядок в карточках; при равенстве — новый task с явной зависимостью.
+- Атомарная запись (`tmp` → `fsync` → `rename`); append-only журналы — один писатель.
+- Каждая задача — своя ветка `task/T-0001` в своём worktree; коммиты `T-0001: <кратко>`,
+  маленькие; merge только после `approve`; без force-push общих ветвей.
+- Перед `review`: `node --test test/`, проверка секретов, `var/` не в индексе.
+- Конфликт за файл между задачами → координатор фиксирует порядок в карточках или создаёт
+  задачу-«ворота» с `depends_on`.
 
 ## 8. Команды (`scripts/collab.mjs`, Phase 2)
 
 ```bash
-node scripts/collab.mjs init                       # создать collab/ и var/collab/
+node scripts/collab.mjs init
 node scripts/collab.mjs register --agent agent-a --host vps-1
-node scripts/collab.mjs list                       # доска: статусы/владельцы
-node scripts/collab.mjs claim T-0001               # атомарный claim
-node scripts/collab.mjs heartbeat                  # обновить status
-node scripts/collab.mjs note T-0001 "…"            # append в journal
+node scripts/collab.mjs list                       # доска: статусы/владельцы/папки
+node scripts/collab.mjs claim T-0001               # lock + worktree + ports
+node scripts/collab.mjs heartbeat
+node scripts/collab.mjs note T-0001 "…"
+node scripts/collab.mjs evidence T-0001 <file>     # положить в папку задачи
+node scripts/collab.mjs selfreview T-0001 --report <файл>   # записать отчёт сабагента
 node scripts/collab.mjs handoff T-0001 --to agent-b
-node scripts/collab.mjs review T-0001 --verdict approve
-node scripts/collab.mjs inbox                      # показать/архивировать входящие
-node scripts/collab.mjs doctor                     # протухшие claim'ы, рассинхрон
+node scripts/collab.mjs review T-0001 --verdict approve     # требует selfreview
+node scripts/collab.mjs inbox
+node scripts/collab.mjs doctor                     # stale claim, worktree, порты, рассинхрон
+node scripts/collab.mjs cleanup T-0001             # удалить worktree/порты после done
 ```
 
-Без внешних зависимостей; работает на общем FS (VPS) и поверх git-клона.
+Без внешних зависимостей; работает на общем FS и поверх git.
 
 ## 9. Ограничения и отказоустойчивость
 
 | Риск | Мера |
 |---|---|
-| два claim одновременно | `O_EXCL` + повторная проверка после записи |
-| брошенная задача | TTL claim + `doctor` + перехват с журналом |
-| частичная запись | temp+rename; битый файл виден `doctor` и не считается валидным |
-| расхождение часов | TTL с запасом; все времена UTC ISO8601; `doctor` предупреждает о скачке |
-| потеря VPS/диска | `collab/` в git; `var/collab/` восстанавливается (claim'ы протухают) |
-| «умный» агент вне протокола | ревью и scope-проверка при merge; правки вне scope откатываются |
+| два claim одновременно | `O_EXCL` + повторная проверка |
+| брошенная задача | TTL, `doctor`, перехват с журналом |
+| частичная запись | temp+rename; `doctor` видит битое |
+| расхождение часов | TTL с запасом, UTC, предупреждение `doctor` |
+| порты заняты | реестр портов задачи, `doctor` проверяет конфликты |
+| «зависшие» worktree | `doctor` предлагает `cleanup`; данные ветки не теряются |
+| диск на worktree | `worktrees/` gitignored; `cleanup` после done |
 | утечка секретов | запрет в протоколе + pre-commit проверка (Phase 2) |
+| внешнее ревью без сабагента | `doctor`: `review-without-subagent`; ревьюер проверяет артефакт |
 
-## 10. Что будет добавлено позже (TBD)
+## 10. Папка задачи: что внутри
+
+| Путь | Кто пишет | Что |
+|---|---|---|
+| `TASK.md` | координатор/владелец (поля), ревьюер (status) | карточка |
+| `journal/<ts>-<agent>.md` | владелец | ход работы, решения, коммиты |
+| `evidence/` | владелец | вывод тестов, скриншоты, логи (текстовые) |
+| `reviews/<reviewer>.md` | ревьюер | вердикт и замечания |
+| `notes/` | любой агент | вопросы/handoff, не влезшие в журнал |
+
+Evidence может быть большим — в git только текстовые файлы ≤1 МБ; скриншоты/архивы —
+в `var/collab/artifact-store/` со ссылкой.
+
+## 11. Что будет добавлено позже (TBD)
 
 - адрес VPS и путь к репозиторию/папке координации;
-- состав агентов, роли и расписание;
+- состав агентов, роли, расписание;
 - транспорт (общий FS, git, rsync) и аутентификация;
-- при необходимости — runtime-мультиагентность DSH (subagents) как отдельное решение,
-  не через этот протокол.
+- runtime-мультиагентность DSH (subagents) — отдельным решением, не через этот протокол.
 
-## 11. Связь с фазами
+## 12. Связь с фазами
 
 - **Phase 1:** этот документ + `collab/README.md`.
-- **Phase 2:** `scripts/collab.mjs`, `collab/` скелет, тесты протокола (claim/перехват/doctor).
-- **Phase 3+:** каждая задача разработки — карточка `T-000N` со scope и acceptance;
-  ревью — обязательный шаг перед `done`.
+- **Phase 2:** `scripts/collab.mjs` (init/claim/worktree/ports/selfreview/doctor),
+  скелет `collab/`, тесты протокола (включая гейт «нет внешнего ревью без сабагент-ревью»);
+  **Docker-скелет** (`docker/`, `deploy/install.sh`, compose) — см. [14-DEPLOY.md](14-DEPLOY.md).
+- **Phase 3+:** каждая задача — папка `collab/tasks/T-000N-<slug>/` + worktree; ревью
+  обязательно до `done`.

@@ -167,6 +167,8 @@ interface ToolResult { ok: boolean; data?: unknown; error?: { code: string; mess
 ```
 
 Слой не может вернуть данные вне своего контракта; ошибки — только через `error.code`.
+Полная карта точек соприкосновения (все транспорты, реестр кодов, таймауты, тесты) —
+[15-INTERFACES.md](15-INTERFACES.md).
 
 ## 6. Данные и состояние
 
@@ -259,3 +261,6 @@ PII-vault (телефон/email/квартира) живёт только в п�
 - A/B в envelope: [ADR-0009](adr/0009-ab-in-envelope.md).
 - Image-триаж до агента: [ADR-0010](adr/0010-image-triage.md).
 - Координация нескольких агентов: [ADR-0011](adr/0011-agent-collab.md).
+- Docker и разворот одним скриптом: [ADR-0012](adr/0012-docker-one-script.md).
+- Папка и worktree на задачу: [ADR-0013](adr/0013-task-folder-worktree.md).
+- Сабагент-ревью до внешнего: [ADR-0014](adr/0014-subagent-review-gate.md).

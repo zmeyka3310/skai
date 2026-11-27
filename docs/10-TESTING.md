@@ -21,7 +21,7 @@
 | integration | gateway + фейковый DSH runtime (JSON-RPC stdio): initialize/query/events/completed/resume; стрим SSE; инструменты через фейковый домен | `test/integration/**` |
 | profile | `dsh/scripts/check.mjs` на `--dump-config`: ряды, персона, skills, отсутствие опасных тулов | `test/profile/**` |
 | e2e | сквозные сценарии (§6) с фейковым классификатором + фейковым runtime | `test/e2e/**` |
-| collab | протокол нескольких агентов: claim O_EXCL, перехват протухшего, handoff, doctor | `test/collab/**` |
+| collab | протокол: claim O_EXCL, перехват, handoff, worktree/порты, сабагент-ревью до внешнего, doctor | `test/collab/**` |
 | live | реальные DeepSeek + классификатор, только вручную (`SKAI_LIVE=1`) | `test/live/` (skip по умолчанию) |
 
 ## 3. Фейки
@@ -81,7 +81,8 @@
 - `tools/address`: СПб, улица/дом/квартира, алиасы, ошибки `ADDRESS_*`.
 - `http/sse`: кадры, порядок, закрытие, ошибки.
 - `agent/envelope`: схема, отсутствие PII, лимит длины, варианты A/B.
-- `collab`: O_EXCL claim, перехват, handoff, doctor (Phase 2).
+- `collab`: O_EXCL claim, перехват, handoff, doctor (Phase 2);
+  гейт «external review требует `reviews/subagent-*`» и блокировка при `changes`-находках.
 
 ## 5. Контрактные тесты
 
