@@ -187,7 +187,7 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
     const decision = calls.decisions[0];
     assert.equal(decision.authorization, 'Bearer router-test');
     assert.equal(decision.body.model, 'perplexity/pplx-decider-flash-v1.3:free');
-    assert.deepEqual(JSON.parse(decision.body.state), ['Client: Offline', 'Dsh: Any lights?', '(LAST) Client: No lights']);
+    assert.deepEqual(JSON.parse(decision.body.state), ['Client: old', 'Client: Offline', 'Dsh: Any lights?', '(LAST) Client: No lights']);
     const question = decision.body.questions.category;
     assert.equal(question.type, 'choice');
     assert.equal(question.instructions, 'Classify the last message in an internet provider support chat');

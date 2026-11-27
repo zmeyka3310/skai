@@ -29,6 +29,7 @@ const BODY_LIMIT = 25 * 1024 * 1024;
 const BOOT = Date.now().toString(36);
 
 const AGENT_CATEGORIES = new Set(["SALES", "TECH_SUPPORT", "BILLING"]);
+const GREETING_RE = /^\s*(привет|приветик|здравствуй(те)?|добрый (день|вечер)|доброе утро|хай|hello|hi)(?![а-яёa-z])/iu;
 const CLOSING = "Готово. Если понадобится — я здесь.";
 const GREETING = "Здравствуйте! Я Скай, помощник SkyNet. Подскажите адрес — улица, дом и квартира, — и я проверю, что можно подключить.";
 const ASK_ADDRESS = "Подскажите адрес: улица, дом и квартира. Без адреса не смогу проверить подключение.";
@@ -53,7 +54,7 @@ async function audit(record) {
 }
 
 function cannedFor(mode, intent, text) {
-  if (intent === "smalltalk") return GREETING;
+  if (intent === "smalltalk") return GREETING_RE.test(text) ? GREETING : null;
   if (mode === "BILLING" && intent === "lk_link") {
     return `Всё это есть в личном кабинете:\n${billing().links.map((link) => `• ${link.title}: ${link.url}`).join("\n")}`;
   }
@@ -62,14 +63,14 @@ function cannedFor(mode, intent, text) {
 }
 
 /** One turn: pick the reply by category, then by a decider routing round or the mode agent. */
-async function answer({ category, text, image, uid }) {
+async function answer({ category, text, image, uid, state }) {
   if (!AGENT_CATEGORIES.has(category)) return { text: "", kind: "noop" };
 
   let route = null;
   let degraded = false;
   const routeStarted = Date.now();
   try {
-    route = await decider.route(category, text);
+    route = await decider.route(category, state ?? text);
   } catch (error) {
     degraded = true;
     process.stderr.write(`decider unavailable: ${error.message}\n`);
@@ -131,6 +132,15 @@ async function handleMessage({ uid, category, text, image, media }) {
   }
   if (category === "END") {
     const session = byUid(uid);
+    // "END" means the user is done with an existing dialogue. Without an assistant turn there is
+    // nothing to end, and a greeting/question is never an ending: answer as a greeting instead.
+    const hasDialogue = session.history.some((message) => message.client === false);
+    if (!hasDialogue) {
+      session.history.push({ text, client: true }, { text: GREETING, client: false });
+      lastTurns.set(String(uid), { category, kind: "canned", intent: "smalltalk", mode: category, reason: "end_guard" });
+      await audit({ kind: "end_guard", uid, category, reason: "no_dialogue" });
+      return { status: 200, body: { kind: "canned", text: GREETING, category, intent: "smalltalk", mode: category } };
+    }
     session.closed = true;
     session.history.push({ text: CLOSING, client: false });
     await audit({ kind: "end", uid, category });
@@ -148,8 +158,17 @@ async function handleMessage({ uid, category, text, image, media }) {
   }
   if (!text && !image) return { status: 400, body: { kind: "error", error: "empty_message", category } };
   const session = byUid(uid);
+  if (!session.history.some((message) => message.client === false) && GREETING_RE.test(text)) {
+    session.history.push({ text, client: true }, { text: GREETING, client: false });
+    lastTurns.set(String(uid), { category, kind: "canned", intent: "smalltalk", mode: category, reason: "greeting" });
+    await audit({ kind: "canned", uid, category, intent: "smalltalk", reason: "greeting" });
+    return { status: 200, body: { category, kind: "canned", intent: "smalltalk", mode: category, text: GREETING } };
+  }
   session.history.push({ text, client: true, ...(media?.length ? { media } : {}) });
-  const result = await answer({ category, text, image, uid });
+  // The decider classifies the last message, but it needs the thread: short answers like
+  // «невский проспект» or «а сколько стоит?» only mean something with the previous turns.
+  const state = session.history.slice(-10).map((message) => `${message.client ? "Client" : "Dsh"}: ${message.text}`);
+  const result = await answer({ category, text, image, uid, state });
   const reply = result.text || "Не смог сформулировать ответ. Попробуйте ещё раз или позовите оператора.";
   session.history.push({ text: reply, client: false });
   lastTurns.set(String(uid), {

@@ -2,8 +2,9 @@ import { createError } from 'h3';
 import { ofetch } from 'ofetch';
 
 export const options = {
-  ABUSE: 'Off-topic message guaranteed not related to internet provider support',
-  END: 'Only if the user is obviously done talking',
+  ABUSE:
+    'Off-topic message guaranteed not related to internet provider support; a greeting, a question about this chat or a request to repeat something is not off-topic',
+  END: 'Only if the user is obviously done talking; never for a greeting or a question',
   TECH_SUPPORT: 'Internet provider tech-support',
   BILLING: 'Billing specific for an existing customer',
   SALES: 'Looking to connect or exploring prices/services',
@@ -24,7 +25,8 @@ export async function decide(input: {
     throw createError({ statusCode: 503, statusMessage: 'Decision model is not configured' });
   }
 
-  const signal = AbortSignal.timeout(15_000);
+  // CPU decider under load can exceed 15 s; the client already waits for the agent.
+  const signal = AbortSignal.timeout(30_000);
   try {
     const result = await ofetch<{ answers?: { category?: { type?: unknown; choice?: unknown } } }>(
       process.env.OPENROUTER_DECISIONS_URL || 'https://openrouter.ai/api/alpha/decisions',
