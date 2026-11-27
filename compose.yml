@@ -1,0 +1,49 @@
+services:
+  middleware:
+    # The middleware build reads entities.proto from the repository root.
+    build:
+      context: .
+      dockerfile: middleware/Dockerfile
+    env_file:
+      - ./middleware/.env
+    environment:
+      DSH_BASE_URL: http://dsh:4000
+      NITRO_HOST: 0.0.0.0
+      NITRO_PORT: "3000"
+      MIDDLEWARE_SESSION_DIR: /var/lib/skai/sessions
+    volumes:
+      - middleware-sessions:/var/lib/skai/sessions
+    networks:
+      - backend
+      - ingress
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${TRAEFIK_NETWORK:-traefik}"
+      traefik.http.routers.skai-api.rule: 'Host(`${SKAI_DOMAIN:-skai.example.invalid}`) && (Path(`/api`) || PathPrefix(`/api/`))'
+      traefik.http.routers.skai-api.entrypoints: "${TRAEFIK_HTTPS_ENTRYPOINT:-websecure}"
+      traefik.http.routers.skai-api.tls: "true"
+      traefik.http.routers.skai-api.tls.certresolver: "${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      traefik.http.routers.skai-api.middlewares: skai-api-strip
+      traefik.http.routers.skai-api.service: skai-api
+      traefik.http.middlewares.skai-api-strip.stripprefix.prefixes: /api
+      traefik.http.services.skai-api.loadbalancer.server.port: "3000"
+
+  dsh:
+    # The future Dockerfile must start Dsh on 0.0.0.0:4000.
+    build:
+      context: ./dsh-session
+    networks:
+      - backend
+    labels:
+      traefik.enable: "false"
+
+networks:
+  # A project-local bridge with outbound access; Dsh is not on ingress.
+  backend:
+    driver: bridge
+  ingress:
+    external: true
+    name: "${TRAEFIK_NETWORK:-traefik}"
+
+volumes:
+  middleware-sessions:
