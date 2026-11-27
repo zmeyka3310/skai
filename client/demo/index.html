@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkyNet — домашний интернет (демо-страница SKAI)</title>
+<style>
+  :root {
+    --green: #5cbc24;
+    --green-dark: #4da31a;
+    --ink: #050d33;
+    --muted: #5f6983;
+    --line: #e6e6e6;
+    --soft: #f2f2f2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Inter, Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    color: var(--ink);
+    background: #fff;
+    line-height: 1.5;
+  }
+  a { color: var(--green-dark); }
+  .wrap { width: min(1120px, 100% - 40px); margin: 0 auto; }
+
+  header.site { border-bottom: 1px solid var(--line); background: #fff; }
+  header.site .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
+  .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 18px; }
+  .logo i {
+    width: 22px; height: 22px; border-radius: 7px;
+    background: linear-gradient(135deg, #6ccb2b, var(--green-dark));
+  }
+  nav { display: flex; gap: 20px; margin-left: auto; font-size: 14px; color: var(--muted); }
+  nav a { color: inherit; text-decoration: none; }
+  nav a:hover { color: var(--ink); }
+
+  .hero { padding: 56px 0 32px; background: linear-gradient(180deg, #fbfdf8, #f5f8f0); }
+  .hero h1 { margin: 0 0 12px; font-size: clamp(28px, 4vw, 40px); line-height: 1.15; }
+  .hero p { margin: 0; max-width: 640px; color: var(--muted); font-size: 16px; }
+  .hero .hint { margin-top: 20px; display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px;
+    border: 1px solid rgba(92,188,36,.35); border-radius: 10px; background: #f3faeb; color: #35602a; font-size: 14px; }
+
+  section.tariffs { padding: 40px 0 64px; }
+  section.tariffs h2 { margin: 0 0 20px; font-size: 20px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+  .card {
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 4px 12px #5f69831a, 0 4px 24px #5f69830a;
+  }
+  .card b { display: block; font-size: 22px; }
+  .card .speed { font-size: 32px; font-weight: 700; }
+  .card .speed small { font-size: 13px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+  .card ul { margin: 12px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 14px; }
+  .card li { padding-left: 16px; position: relative; margin-bottom: 6px; }
+  .card li::before { content: ''; position: absolute; left: 2px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--green); }
+  .card .price { margin-top: 16px; font-size: 20px; font-weight: 700; }
+  .card .price span { font-size: 12px; color: var(--muted); font-weight: 500; }
+
+  footer.site { padding: 28px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <span class="logo"><i></i>SkyNet</span>
+      <nav>
+        <a href="#tariffs">Интернет</a>
+        <a href="#tariffs">Тарифы</a>
+        <a href="#support">Поддержка</a>
+        <a href="#contacts">Контакты</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="wrap">
+      <h1>Домашний интернет, который не тормозит</h1>
+      <p>Подберём тариф под ваш дом: подскажем скорость под задачи, объясним простым языком и проверим, потянет ли ваш роутер.</p>
+      <p class="hint">Спросите помощника в чате справа снизу — он ответит по вашему адресу.</p>
+    </div>
+  </section>
+
+  <section class="tariffs" id="tariffs">
+    <div class="wrap">
+      <h2>Тарифы</h2>
+      <div class="cards">
+        <article class="card">
+          <b>Хочу СкайНэт 100</b>
+          <p class="speed">100<small>Мбит/с</small></p>
+          <ul><li>HD-видео и видеозвонки</li><li>до 3 устройств</li></ul>
+          <p class="price">325 ₽ <span>/мес</span></p>
+        </article>
+        <article class="card">
+          <b>Хочу СкайНэт 400</b>
+          <p class="speed">400<small>Мбит/с</small></p>
+          <ul><li>4K на телевизоре</li><li>до 6 устройств</li></ul>
+          <p class="price">575 ₽ <span>/мес</span></p>
+        </article>
+        <article class="card">
+          <b>Хочу СкайНэт 1000</b>
+          <p class="speed">1000<small>Мбит/с</small></p>
+          <ul><li>4K на двух экранах</li><li>10+ устройств</li></ul>
+          <p class="price">540 ₽ <span>/мес</span></p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <footer class="site" id="contacts">
+    <div class="wrap">Демо-страница SKAI. Тарифы и адреса — синтетические данные для проверки сценариев.</div>
+  </footer>
+
+  <script>
+    // Адрес сервиса: в проде — /api за прокси (как в compose.yml), в демо — /api этого стенда.
+    window.__SKAI = { apiBase: '/api' };
+  </script>
+  <script defer src="/inject.js"></script>
+</body>
+</html>

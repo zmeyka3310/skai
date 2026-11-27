@@ -1,0 +1,89 @@
+/**
+ * Транспорт клиента → middleware по контракту `entities.proto`.
+ *
+ *   GET  {base}/whoami        — сессия: middleware выдаёт HttpOnly-cookie `token`
+ *   GET  {base}/history       — бинарный IngressHistory (в ответе DshHistory, uid игнорируется)
+ *   POST {base}/sendMessage   — бинарный IngressMessage{client:true} → бинарный IngressMessage
+ *
+ * Ошибки middleware отдаёт HTTP-статусом без тела, поэтому они переводятся в
+ * стабильные виды (`kind`), а пользовательский текст берётся из локализации.
+ * Cookie — HttpOnly и SameSite=Strict: запросы идут с `credentials: 'include'` и
+ * только на тот origin, где смонтирован middleware.
+ */
+
+import { decodeIngressHistory, decodeIngressMessage, encodeIngressMessage } from './proto.js';
+
+const PROTOBUF = 'application/x-protobuf';
+
+export class TransportError extends Error {
+  constructor(kind, status = 0, cause) {
+    super(`${kind}${status ? ` (HTTP ${status})` : ''}`);
+    this.name = 'TransportError';
+    this.kind = kind;
+    this.status = status;
+    if (cause) this.cause = cause;
+  }
+}
+
+/** HTTP-статус → вид ошибки. Тексты и признак повтора живут в локализации. */
+export function kindForStatus(status) {
+  if (status === 401) return 'session';
+  if (status === 422) return 'offtopic';
+  if (status === 400 || status === 413 || status === 415) return 'input';
+  if (status === 502 || status === 503 || status === 504) return 'unavailable';
+  return 'unavailable';
+}
+
+export function createHttpTransport({ apiBase = '/api', fetchImpl } = {}) {
+  const base = String(apiBase || '').replace(/\/+$/, '');
+  const request = async (path, init) => {
+    const doFetch = fetchImpl || globalThis.fetch;
+    if (typeof doFetch !== 'function') throw new TransportError('config');
+    try {
+      return await doFetch(`${base}${path}`, { credentials: 'include', ...init });
+    } catch (cause) {
+      throw new TransportError('offline', 0, cause);
+    }
+  };
+
+  return {
+    /** Выдаёт/продлевает сессию. Возвращает true при успехе. */
+    async whoami() {
+      const response = await request('/whoami', { method: 'GET' });
+      if (!response.ok) throw new TransportError(kindForStatus(response.status), response.status);
+      return true;
+    },
+
+    /** История диалога (oldest-first). */
+    async history() {
+      const response = await request('/history', { method: 'GET' });
+      if (!response.ok) throw new TransportError(kindForStatus(response.status), response.status);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      try {
+        return decodeIngressHistory(bytes);
+      } catch (cause) {
+        throw new TransportError('badReply', response.status, cause);
+      }
+    },
+
+    /** Отправка сообщения; возвращает ответ помощника. */
+    async send(text) {
+      const response = await request('/sendMessage', {
+        method: 'POST',
+        headers: { 'content-type': PROTOBUF, accept: PROTOBUF },
+        body: encodeIngressMessage({ text, client: true }),
+      });
+      if (response.status === 204) return { text: '' };
+      if (!response.ok) throw new TransportError(kindForStatus(response.status), response.status);
+
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('protobuf')) throw new TransportError('badReply', response.status);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      try {
+        return decodeIngressMessage(bytes);
+      } catch (cause) {
+        throw new TransportError('badReply', response.status, cause);
+      }
+    },
+  };
+}
