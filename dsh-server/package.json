@@ -1,0 +1,13 @@
+{
+  "name": "skai-dsh-server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "DSH-side service for the SkyNet bot: protobuf transport from middleware, category modes, decider routing, DSH agents",
+  "scripts": {
+    "bootstrap": "node scripts/bootstrap.mjs",
+    "start": "node src/server.js",
+    "decider": "python3 decider/server.py --model-dir ../var/models/pplx-decider-flash-v1.3 --port 8080 --device cpu",
+    "selftest": "node scripts/selftest.mjs"
+  }
+}

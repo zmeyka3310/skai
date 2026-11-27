@@ -1,0 +1,22 @@
+{
+  "name": "skai-mode",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SkyNet mode bundle: per-category system prompt and tool set for the DSH-side bot",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
