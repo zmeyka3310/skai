@@ -12,7 +12,7 @@ COPY middleware/server/lib/*.ts ./server/lib/
 COPY middleware/server/routes/*.ts ./server/routes/
 RUN npm run build
 
-FROM docker.io/library/node:22-bookworm-slim AS runtime
+FROM docker.io/oven/bun:1.4.4-slim AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production \
@@ -20,9 +20,10 @@ ENV NODE_ENV=production \
     NITRO_PORT=3000 \
     MIDDLEWARE_SESSION_DIR=/var/lib/skai/sessions
 
-RUN install -d -m 0700 -o node -g node /var/lib/skai/sessions
+USER root
+RUN install -d -m 0700 -o bun -g bun /var/lib/skai/sessions
 COPY --from=build /repo/middleware/.output/ ./.output/
 
-USER node
+USER bun
 EXPOSE 3000
-CMD ["node", ".output/server/index.mjs"]
+CMD ["bun", ".output/server/index.mjs"]

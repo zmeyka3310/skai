@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -90,6 +90,12 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
   const base = reserved.url;
   await close(reserved.server);
   let app;
+  await writeFile(join(dir, '.env'), [
+    'NITRO_HOST=127.0.0.1', `NITRO_PORT=${port}`,
+    'MIDDLEWARE_SESSION_DIR=sessions', `DSH_BASE_URL=${upstream.url}`, 'DSH_API_TOKEN=dsh-test',
+    'DSH_SEND_TIMEOUT_MS=1000', 'OPENROUTER_API_KEY=router-test',
+    `OPENROUTER_DECISIONS_URL=${upstream.url}/api/alpha/decisions`, '',
+  ].join('\n'));
   const stop = async () => {
     if (app && app.exitCode === null && app.signalCode === null) {
       const done = once(app, 'exit');
@@ -99,13 +105,9 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
   };
   t.after(stop);
   async function start() {
-    app = spawn('node', ['.output/server/index.mjs'], {
-      env: {
-        PATH: process.env.PATH, HOST: '127.0.0.1', PORT: String(port),
-        MIDDLEWARE_SESSION_DIR: dir, DSH_BASE_URL: upstream.url, DSH_API_TOKEN: 'dsh-test',
-        DSH_SEND_TIMEOUT_MS: '1000',
-        OPENROUTER_API_KEY: 'router-test', OPENROUTER_DECISIONS_URL: `${upstream.url}/api/alpha/decisions`,
-      },
+    app = spawn('bun', [fileURLToPath(new URL('../.output/server/index.mjs', import.meta.url))], {
+      cwd: dir,
+      env: { PATH: process.env.PATH },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let diagnostics = '';

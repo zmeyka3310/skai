@@ -9,7 +9,7 @@
     "generate:proto": "node scripts/generate-proto.mjs",
     "dev": "npm run generate:proto && nitro dev",
     "build": "npm run generate:proto && nitro build",
-    "start": "node .output/server/index.mjs",
+    "start": "bun .output/server/index.mjs",
     "typecheck": "npm run generate:proto && nitro prepare && tsc --noEmit",
     "test": "npm run build && node --test test/*.test.mjs"
   },

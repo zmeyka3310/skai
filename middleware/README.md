@@ -1,16 +1,18 @@
 # Skai middleware
 
-Requires Node.js 22.12+. Run these commands from this directory:
+Requires Node.js 22.12+ for the build toolchain and Bun 1.4.4+ for the production server. Run these commands from this directory:
 
 ```sh
 npm ci
 npm run build
 cp .env.example .env
 # Edit .env and set DSH_BASE_URL and OPENROUTER_API_KEY.
-node --env-file=.env .output/server/index.mjs
+bun .output/server/index.mjs
 ```
 
-`npm run dev` starts Nitro in development mode. `npm run typecheck` checks the TypeScript types; `npm test` builds the server and runs local HTTP integration tests with mock Dsh and OpenRouter servers. No external services or API keys are needed for the tests after installing dependencies.
+Bun loads `.env` automatically from the working directory; no dotenv package or `--env-file` is needed. For a local production profile, start with `NODE_ENV=production` to also load `.env.production`. The container sets `NODE_ENV=production` and receives its environment from Compose; no environment files are baked into the image.
+
+`npm run dev` starts Nitro's development server. `npm run typecheck` checks the TypeScript types; `npm test` builds the server and tests the Bun runtime and automatic `.env` loading against local mock Dsh and OpenRouter servers. No external services or API keys are needed after installing dependencies. Production uses Nitro's Node-compatible adapter on Bun to preserve streaming request reads and enforce the Protobuf body limit without buffering the full request first.
 
 ## Production container
 
@@ -22,20 +24,20 @@ docker build -f middleware/Dockerfile -t skai-middleware .
 
 The image listens on `0.0.0.0:3000` by default (`NITRO_HOST` and `NITRO_PORT`). Compose supplies `DSH_BASE_URL`, `OPENROUTER_API_KEY`, and any optional runtime settings. Traefik terminates TLS and strips `/api`; Nitro still serves `/whoami`, `/history`, and `/sendMessage` directly.
 
-The image runs as `node` (UID/GID `1000:1000`). For persistence, mount storage at `/var/lib/skai/sessions` or set `MIDDLEWARE_SESSION_DIR` to a different writable directory. A mount hides the directory prepared in the image, so ensure the mounted directory and any existing session files are writable by container UID/GID `1000:1000` (after any user-namespace mapping), and that parent directories are traversable. Owner-only permissions (`0700` for the directory) are recommended.
+The image runs Bun as `bun` (UID/GID `1000:1000`). For persistence, mount storage at `/var/lib/skai/sessions` or set `MIDDLEWARE_SESSION_DIR` to a different writable directory. A mount hides the directory prepared in the image, so ensure the mounted directory and any existing session files are writable by container UID/GID `1000:1000` (after any user-namespace mapping), and that parent directories are traversable. Owner-only permissions (`0700` for the directory) are recommended.
 
 To smoke-test without Dsh or OpenRouter, start an isolated container, then check its UID and probe `/whoami` from inside it:
 
 ```sh
 docker run -d --rm --network none --name skai-middleware-smoke skai-middleware
-docker exec skai-middleware-smoke node -e '
+docker exec skai-middleware-smoke bun -e '
   const assert = require("node:assert/strict");
   (async () => {
     assert.equal(process.getuid(), 1000);
     let response;
     for (let attempt = 0; attempt < 30 && !response; attempt++) {
       response = await fetch("http://127.0.0.1:3000/whoami").catch(() => undefined);
-      if (!response) await new Promise(resolve => setTimeout(resolve, 100));
+      if (!response) await Bun.sleep(100);
     }
     assert.ok(response, "Nitro did not start");
     assert.equal(response.status, 204);
