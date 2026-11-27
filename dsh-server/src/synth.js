@@ -94,7 +94,6 @@ export function billing() {
       { title: "Баланс и платежи", url: "https://lk.skynet.example/balance" },
       { title: "Детализация", url: "https://lk.skynet.example/details" },
       { title: "Квитанции", url: "https://lk.skynet.example/receipts" },
-      { title: "Смена тарифа", url: "https://lk.skynet.example/tariff" },
     ],
   };
 }

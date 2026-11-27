@@ -19,9 +19,10 @@ const INTENTS = {
     other: "Иное техническое обращение",
   },
   BILLING: {
-    lk_link: "Нужны ссылки в личный кабинет: баланс, детализация, квитанции, смена тарифа",
+    lk_link: "Нужны ссылки в личный кабинет: баланс, детализация, квитанции",
     charges: "Спор о списаниях или начислениях",
     payment: "Платёж не зачислен",
+    tariff_change: "Пользователь хочет сменить тариф или подключить другой — это подбор тарифа",
     smalltalk: "Приветствие, благодарность, короткая реплика без запроса",
     other: "Иное биллинговое обращение",
   },
@@ -43,6 +44,16 @@ export function questionsFor(mode) {
     },
   };
 }
+
+/** The same six-way question the middleware asks (entities.proto DshCategory). */
+export const CATEGORY_RULES = {
+  ABUSE: "Off-topic message guaranteed not related to internet provider support",
+  END: "Only if the user is obviously done talking",
+  TECH_SUPPORT: "Internet provider tech-support",
+  BILLING: "Billing specific for an existing customer",
+  SALES: "Looking to connect or exploring prices/services",
+  HUMAN: "User wants to talk to a human",
+};
 
 export class Decider {
   constructor({ url = DECIDER_URL, timeoutMs = Number(process.env.DECIDER_TIMEOUT_MS ?? 30000) } = {}) {
@@ -68,6 +79,27 @@ export class Decider {
     });
     if (!response.ok) throw new Error(`decider ${response.status}: ${await response.text()}`);
     return response.json();
+  }
+
+  /** Category decision with the proto's six options, exactly like the middleware asks it. */
+  async classify(text) {
+    const decision = await this.decide({
+      state: text,
+      questions: {
+        category: {
+          type: "choice",
+          instructions: "Classify the last message in an internet provider support chat",
+          criteria: CATEGORY_RULES,
+        },
+      },
+    });
+    const answer = decision.answers?.category ?? {};
+    return {
+      category: answer.choice ?? "TECH_SUPPORT",
+      confidence: Number(answer.confidence ?? 0),
+      probabilities: answer.probabilities ?? null,
+      usage: decision.usage ?? null,
+    };
   }
 
   /** One routing round: should this turn go to an agent, and what is it about? */

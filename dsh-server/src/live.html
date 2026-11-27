@@ -47,6 +47,7 @@
     <div id="log"></div>
     <form id="form">
       <select id="category" title="DshCategory">
+        <option value="AUTO">AUTO — как middleware</option>
         <option value="SALES">SALES</option>
         <option value="TECH_SUPPORT">TECH_SUPPORT</option>
         <option value="BILLING">BILLING</option>
@@ -92,7 +93,21 @@ function add(text, who, meta) {
 
 function pct(value) { return Math.round(Number(value ?? 0) * 100); }
 
+function bars(values) {
+  return Object.entries(values ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, p]) => `<div class="intent">${name} <b>${pct(p)}%</b><div class="bar"><i style="width:${pct(p)}%"></i></div></div>`)
+    .join("");
+}
+
 function renderDecision(d) {
+  const classifier = d.classifier
+    ? `<h3 style="margin-top:14px">Классификатор (6 категорий)</h3>
+       <div class="kv"><span>выбрал</span><b>${d.classifier.category}</b></div>
+       <div class="kv"><span>уверенность</span><b>${pct(d.classifier.confidence)}%</b></div>
+       <div class="kv"><span>время</span><b>${d.classifier.ms} мс</b></div>
+       ${bars(d.classifier.probabilities)}`
+    : "";
   const rows = Object.entries(d.probabilities ?? {})
     .sort((a, b) => b[1] - a[1])
     .map(([name, p]) => `<div class="intent">${name} <b>${pct(p)}%</b><div class="bar"><i style="width:${pct(p)}%"></i></div></div>`)
@@ -102,10 +117,11 @@ function renderDecision(d) {
     <div class="kv"><span>решение</span><b class="pill ${d.kind === "agent" ? "agent" : "canned"}">${d.kind}</b></div>
     <div class="kv"><span>нужен агент (noul)</span><b>${pct(d.needsAgent)}%</b></div>
     <div class="kv"><span>intent</span><b>${d.intent}</b></div>
+    <div class="kv"><span>режим хода</span><b>${d.mode ?? d.category}</b></div>
     <div class="kv"><span>decider</span><b>${d.deciderMs ?? "—"} мс</b></div>
     <div class="kv"><span>агент</span><b>${d.agentMs ?? "—"} мс</b></div>
     ${d.degraded ? '<div class="kv"><span>decider</span><b>недоступен</b></div>' : ""}
-    <div>${rows}</div>`;
+    <div>${rows}</div>${classifier}`;
 }
 
 form.addEventListener("submit", async (event) => {
@@ -126,7 +142,7 @@ form.addEventListener("submit", async (event) => {
     const body = await response.json();
     if (response.status === 403) add("Отклонено до модели (ABUSE).", "bot", `${Date.now() - started} мс`);
     else add(body.text, "bot", `${body.kind ?? ""} · ${Date.now() - started} мс`);
-    renderDecision({ category, ...body });
+    renderDecision({ ...body, category });
   } catch (error) {
     add("Ошибка: " + error.message, "bot");
   } finally {

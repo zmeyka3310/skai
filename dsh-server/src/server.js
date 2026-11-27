@@ -73,6 +73,8 @@ async function answer({ category, text, image, uid }) {
 
   const routeMs = Date.now() - routeStarted;
   const intent = route?.intent ?? "other";
+  // Changing a tariff is tariff selection, not billing: same message, SALES mode for this turn.
+  const mode = category === "BILLING" && intent === "tariff_change" ? "SALES" : category;
   const needsAgent = route ? route.needsAgent >= Number(process.env.AGENT_THRESHOLD ?? 0.5) : true;
   const canned = needsAgent ? null : cannedFor(category, intent, text);
   if (canned) {
@@ -80,6 +82,7 @@ async function answer({ category, text, image, uid }) {
     return {
       text: canned,
       kind: "canned",
+      mode,
       intent,
       decision: route,
       degraded,
@@ -90,7 +93,7 @@ async function answer({ category, text, image, uid }) {
   }
 
   const agentStarted = Date.now();
-  const turn = await runtime.ask(`${BOOT}:${uid}`, text, category, image);
+  const turn = await runtime.ask(`${BOOT}:${uid}`, text, mode, image);
   await audit({
     kind: "agent",
     uid,
@@ -106,6 +109,7 @@ async function answer({ category, text, image, uid }) {
     text: turn.text,
     kind: "agent",
     intent,
+    mode,
     decision: route,
     degraded,
     deciderMs: routeMs,
@@ -188,13 +192,25 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === "POST" && url.pathname === "/v1/live/message") {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
+      let category = payload.category ?? "AUTO";
+      let classifier = null;
+      if (category === "AUTO") {
+        const startedAt = Date.now();
+        try {
+          classifier = await decider.classify(payload.text ?? "");
+          category = classifier.category;
+          classifier.ms = Date.now() - startedAt;
+        } catch (error) {
+          return json(response, 502, { kind: "error", error: "classifier_failed", message: error.message });
+        }
+      }
       const result = await handleMessage({
         uid: payload.uid ?? "live",
-        category: payload.category ?? "SALES",
+        category,
         text: payload.text,
         image: payload.image,
       });
-      return json(response, result.status, result.body);
+      return json(response, result.status, { ...result.body, category, classifier });
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return json(response, 200, { status: "ok", decider: await decider.health(), modes: [...AGENT_CATEGORIES] });
