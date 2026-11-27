@@ -1,0 +1,233 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import protobuf from 'protobufjs';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+
+async function listen(handler) {
+  const server = createServer(handler);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return { server, url: `http://127.0.0.1:${server.address().port}` };
+}
+
+async function close(server) {
+  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+}
+
+async function readBody(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+const schema = protobuf.loadSync(fileURLToPath(new URL('../../entities.proto', import.meta.url)));
+const encode = (type, value) => {
+  const codec = schema.lookupType(type);
+  return Buffer.from(codec.encode(codec.fromObject(value)).finish());
+};
+const decode = (type, bytes) => {
+  const codec = schema.lookupType(type);
+  return codec.toObject(codec.decode(bytes), { longs: String });
+};
+const pb = 'application/x-protobuf';
+const fixture = encode('DshHistory', {
+  uid: '18446744073709551615',
+  history: [{ text: 'old', client: true }, { text: 'Offline', client: true }, { text: 'Any lights?', media: Buffer.from('hi') }],
+});
+const replyBytes = encode('IngressMessage', { text: 'Check the cable' });
+
+async function assertEmpty(response, status) {
+  assert.equal(response.status, status);
+  assert.equal(response.headers.get('content-type'), null);
+  assert.equal(await response.text(), '');
+}
+
+test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'skai-sessions-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const calls = { history: [], decisions: [], sends: [] };
+  let answer = { type: 'choice', choice: 'TECH_SUPPORT' };
+  let history = fixture;
+  let historyStatus = 200;
+  let historyType = pb;
+  let sendStatus = 201;
+  let gate;
+  const upstream = await listen(async (req, res) => {
+    switch (req.url.split('?')[0]) {
+      case '/history':
+        calls.history.push({ url: req.url, authorization: req.headers.authorization, cookie: req.headers.cookie });
+        res.writeHead(historyStatus, { 'content-type': historyType }).end(history);
+        return;
+      case '/api/alpha/decisions':
+        calls.decisions.push({ body: JSON.parse((await readBody(req)).toString()), authorization: req.headers.authorization });
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ answers: { category: answer } }));
+        return;
+      case '/sendMessage':
+        calls.sends.push({
+          bytes: await readBody(req), authorization: req.headers.authorization,
+          cookie: req.headers.cookie, type: req.headers['content-type'],
+        });
+        res.setHeader('set-cookie', 'upstream=private');
+        await gate;
+        res.writeHead(sendStatus, { 'content-type': pb }).end(sendStatus === 204 ? undefined : replyBytes);
+        return;
+      default:
+        res.writeHead(404).end();
+    }
+  });
+  t.after(() => close(upstream.server));
+
+  const reserved = await listen();
+  const port = reserved.server.address().port;
+  const base = reserved.url;
+  await close(reserved.server);
+  let app;
+  const stop = async () => {
+    if (app && app.exitCode === null && app.signalCode === null) {
+      const done = once(app, 'exit');
+      app.kill('SIGKILL');
+      await done;
+    }
+  };
+  t.after(stop);
+  async function start() {
+    app = spawn('node', ['.output/server/index.mjs'], {
+      env: {
+        PATH: process.env.PATH, HOST: '127.0.0.1', PORT: String(port),
+        MIDDLEWARE_SESSION_DIR: dir, DSH_BASE_URL: upstream.url, DSH_API_TOKEN: 'dsh-test',
+        DSH_SEND_TIMEOUT_MS: '1000',
+        OPENROUTER_API_KEY: 'router-test', OPENROUTER_DECISIONS_URL: `${upstream.url}/api/alpha/decisions`,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let diagnostics = '';
+    for (const stream of [app.stdout, app.stderr]) stream.on('data', (chunk) => { diagnostics += chunk; });
+    for (let i = 0; i < 100 && app.exitCode === null; i++) {
+      try {
+        if ((await fetch(`${base}/history`)).status === 401) return;
+      } catch { /* The server is still starting. */ }
+      await delay(20);
+    }
+    assert.fail(`Middleware did not start: ${diagnostics}`);
+  }
+  await start();
+  const request = (route, init) => fetch(`${base}/${route}`, init);
+
+  await assertEmpty(await request('history'), 401);
+  await assertEmpty(await request('sendMessage', { method: 'POST' }), 401);
+  await assertEmpty(await request('history', { headers: { cookie: 'token=invalid' } }), 401);
+  assert.equal(calls.history.length, 0);
+
+  const issued = await request('whoami');
+  await assertEmpty(issued, 204);
+  assert.equal(issued.headers.get('cache-control'), 'no-store');
+  const setCookie = issued.headers.get('set-cookie');
+  const [cookie] = setCookie.split(';');
+  assert.match(cookie, /^token=[A-Za-z0-9_-]{43}$/);
+  for (const flag of [/; HttpOnly/i, /; Secure/i, /; SameSite=Strict/i, /; Path=\//i]) assert.match(setCookie, flag);
+  const headers = { cookie };
+  const reused = await request('whoami', { headers });
+  await assertEmpty(reused, 204);
+  assert.equal(reused.headers.get('set-cookie'), setCookie);
+  const proxied = await request('history', { headers });
+  assert.equal(proxied.status, 200);
+  assert.equal(proxied.headers.get('content-type'), pb);
+  const proxiedBytes = Buffer.from(await proxied.arrayBuffer());
+  assert.deepEqual(proxiedBytes, fixture);
+  assert.equal(decode('IngressHistory', proxiedBytes).history.at(-1).text, 'Any lights?');
+  const uid = new URL(calls.history[0].url, upstream.url).searchParams.get('uid');
+  assert(BigInt(uid) > 0n && BigInt(uid) < 2n ** 64n);
+  assert.equal(calls.history[0].authorization, 'Bearer dsh-test');
+
+  await stop();
+  await start();
+  assert.equal((await request('history', { headers })).status, 200);
+  assert.equal(calls.history.at(-1).url, `/history?uid=${uid}`);
+  assert.equal(calls.history.at(-1).cookie, undefined);
+  const recovered = await request('whoami', { headers: { cookie: 'token=invalid' } });
+  await assertEmpty(recovered, 204);
+  const [second] = recovered.headers.get('set-cookie').split(';');
+  assert.notEqual(second, cookie);
+  await request('history', { headers: { cookie: second } });
+  assert.notEqual(calls.history.at(-1).url, `/history?uid=${uid}`);
+
+  const sendBytes = (body, type = pb) => request('sendMessage', {
+    method: 'POST', headers: { ...headers, 'content-type': type }, body,
+  });
+  const send = (message) => sendBytes(encode('IngressMessage', message));
+  const message = { text: 'No lights', client: true, media: Buffer.from([0, 255, 2]) };
+  await assertEmpty(await send({ ...message, client: false }), 400);
+  await assertEmpty(await sendBytes(Buffer.from([0x0a, 0x03, 0x41])), 400);
+  await assertEmpty(await sendBytes('{}', 'application/json'), 415);
+  assert.equal(calls.decisions.length, 0);
+
+  let release;
+  gate = new Promise((resolve) => { release = resolve; });
+  let returned = false;
+  const pending = send(message).then((response) => { returned = true; return response; });
+  try {
+    for (let i = 0; i < 50 && calls.sends.length === 0; i++) await delay(10);
+    assert.equal(calls.sends.length, 1);
+    assert.equal(returned, false, 'middleware must wait for Dsh to reply');
+    const sent = calls.sends[0];
+    assert.equal(sent.authorization, 'Bearer dsh-test');
+    assert.equal(sent.cookie, undefined);
+    assert.equal(sent.type, pb);
+    assert.deepEqual(decode('DshMessage', sent.bytes), { message, uid, category: 2 });
+    const decision = calls.decisions[0];
+    assert.equal(decision.authorization, 'Bearer router-test');
+    assert.equal(decision.body.model, 'perplexity/pplx-decider-flash-v1.3:free');
+    assert.deepEqual(JSON.parse(decision.body.state), ['Client: Offline', 'Dsh: Any lights?', '(LAST) Client: No lights']);
+    const question = decision.body.questions.category;
+    assert.equal(question.type, 'choice');
+    assert.equal(question.instructions, 'Classify the last message in an internet provider support chat');
+    assert.deepEqual(Object.keys(question.criteria), ['ABUSE', 'END', 'TECH_SUPPORT', 'BILLING', 'SALES', 'HUMAN']);
+  } finally {
+    release();
+  }
+  const reply = await pending;
+  assert.equal(reply.status, 201);
+  assert.equal(reply.headers.get('set-cookie'), null);
+  assert.equal(reply.headers.get('content-type'), pb);
+  assert.deepEqual(Buffer.from(await reply.arrayBuffer()), replyBytes);
+
+  answer = { type: 'choice', choice: 'ABUSE' };
+  await assertEmpty(await send(message), 422);
+  answer = { type: 'choice', choice: 'constructor' };
+  await assertEmpty(await send(message), 502);
+  assert.equal(calls.sends.length, 1);
+
+  historyType = 'application/json';
+  history = '{}';
+  await assertEmpty(await request('history', { headers }), 502);
+  historyStatus = 503;
+  await assertEmpty(await request('history', { headers }), 503);
+  await assertEmpty(await send(message), 502);
+  assert.equal(calls.decisions.length, 3);
+  historyStatus = 200;
+  historyType = 'application/protobuf';
+  history = Buffer.alloc(0);
+  answer = { type: 'choice', choice: 'END' };
+  sendStatus = 204;
+  const empty = await send(message);
+  assert.equal(empty.status, 204);
+  assert.equal(await empty.text(), '');
+  assert.deepEqual(JSON.parse(calls.decisions.at(-1).body.state), ['(LAST) Client: No lights']);
+
+  const priorSends = calls.sends.length;
+  gate = new Promise((resolve) => { release = resolve; });
+  try {
+    assert.equal((await send(message)).status, 504);
+    assert.equal(calls.sends.length, priorSends + 1, 'never retry a Dsh send');
+  } finally {
+    release();
+  }
+});

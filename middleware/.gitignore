@@ -1,0 +1,8 @@
+node_modules/
+.nitro/
+.output/
+.data/
+.env
+.env.*
+!.env.example
+/server/lib/entities.generated.json

@@ -1,0 +1,27 @@
+{
+  "name": "skai-middleware",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "generate:proto": "node scripts/generate-proto.mjs",
+    "dev": "npm run generate:proto && nitro dev",
+    "build": "npm run generate:proto && nitro build",
+    "start": "node .output/server/index.mjs",
+    "typecheck": "npm run generate:proto && nitro prepare && tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "h3": "^1.15.11",
+    "nitropack": "^2.13.5",
+    "ofetch": "^1.5.1",
+    "protobufjs": "^8.8.1",
+    "unstorage": "^1.17.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  }
+}

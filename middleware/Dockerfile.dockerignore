@@ -1,0 +1,10 @@
+**
+!entities.proto
+!middleware/package.json
+!middleware/package-lock.json
+!middleware/nitro.config.ts
+!middleware/tsconfig.json
+!middleware/scripts/generate-proto.mjs
+!middleware/server/error.ts
+!middleware/server/lib/*.ts
+!middleware/server/routes/*.ts

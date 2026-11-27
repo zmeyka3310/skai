@@ -1,0 +1,5 @@
+{
+  "extends": "./.nitro/types/tsconfig.json",
+  "include": ["./.nitro/types/nitro.d.ts", "./nitro.config.ts", "./server/**/*.ts"],
+  "compilerOptions": { "strict": true, "skipLibCheck": true, "resolveJsonModule": true }
+}
