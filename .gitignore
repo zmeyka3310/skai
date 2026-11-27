@@ -1,0 +1,15 @@
+# runtime state (sessions, audit, DSH home, attachments, signals, experiments)
+var/
+
+# local caches (pip/hf/npm)
+.cache/
+
+# classifier venv and model weights (created by classifier/scripts/setup.mjs)
+classifier/.venv/
+classifier/var/
+
+node_modules/
+*.log
+.DS_Store
+.env
+.env.local
