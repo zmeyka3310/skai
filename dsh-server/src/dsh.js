@@ -15,7 +15,7 @@ export class DshRuntime {
     this.nextId = 1;
     this.pending = new Map();
     this.waiters = new Map();
-    this.turnText = new Map();
+    this.turnTexts = new Map();
     this.ready = null;
     this.child = null;
   }
@@ -88,14 +88,17 @@ export class DshRuntime {
   #onSessionEvent({ sessionId, event }) {
     const key = String(sessionId);
     if (event?.type === "turn/start") {
-      this.turnText.set(key, "");
+      this.turnTexts.set(key, []);
       return;
     }
     if (event?.type === "assistant/message") {
       const blocks = event.data?.message?.content ?? [];
       const text = blocks.filter((block) => block.type === "text").map((block) => block.text).join("");
-      if (text) this.turnText.set(key, (this.turnText.get(key) ?? "") + text);
-      if (process.env.DEBUG_DSH) process.stderr.write(`assistant text ${text.length} for ${key}: ${text.slice(0, 80)}\n`);
+      if (text) {
+        const texts = this.turnTexts.get(key) ?? [];
+        texts.push(text);
+        this.turnTexts.set(key, texts);
+      }
       return;
     }
     if (event?.type !== "turn/end") return;
@@ -103,9 +106,11 @@ export class DshRuntime {
     if (!waiter) return;
     this.waiters.delete(key);
     const reason = event.data?.reason ?? {};
-    if (process.env.DEBUG_DSH) process.stderr.write(`turn/end ${key} text=${(this.turnText.get(key) ?? "").length}\n`);
+    // Only the last non-empty assistant text is the answer; earlier texts are preambles before tool calls.
+    const texts = this.turnTexts.get(key) ?? [];
+    const answer = [...texts].reverse().find((value) => value.trim()) ?? "";
     waiter.resolve({
-      finalResponse: this.turnText.get(key) ?? "",
+      finalResponse: answer,
       finishReason: reason.kind ?? null,
       error: reason.error?.message ?? null,
     });

@@ -62,6 +62,7 @@ async function answer({ category, text, image, uid }) {
 
   let route = null;
   let degraded = false;
+  const routeStarted = Date.now();
   try {
     route = await decider.route(category, text);
   } catch (error) {
@@ -69,6 +70,7 @@ async function answer({ category, text, image, uid }) {
     process.stderr.write(`decider unavailable: ${error.message}\n`);
   }
 
+  const routeMs = Date.now() - routeStarted;
   const intent = route?.intent ?? "other";
   const needsAgent = route ? route.needsAgent >= Number(process.env.AGENT_THRESHOLD ?? 0.5) : true;
   const canned = needsAgent ? null : cannedFor(category, intent, text);
@@ -77,8 +79,19 @@ async function answer({ category, text, image, uid }) {
     return { text: canned, kind: "canned", intent, decision: route, degraded };
   }
 
+  const agentStarted = Date.now();
   const turn = await runtime.ask(`${BOOT}:${uid}`, text, category, image);
-  await audit({ kind: "agent", uid, category, intent, decision: route, degraded, finishReason: turn.finishReason });
+  await audit({
+    kind: "agent",
+    uid,
+    category,
+    intent,
+    decision: route,
+    degraded,
+    finishReason: turn.finishReason,
+    deciderMs: routeMs,
+    agentMs: Date.now() - agentStarted,
+  });
   return { text: turn.text, kind: "agent", intent, decision: route, degraded };
 }
 

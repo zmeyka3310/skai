@@ -50,7 +50,70 @@ await writeFile(
   )}\n`,
 );
 await writeFile(join(dir, "cordis.yml"), "# composed profile: bundles in package.json order\n[]\n");
-await writeFile(join(dir, "cordis.patch.yml"), `- id: skai-mode\n  name: skai-mode\n  config:\n    apiBase: http://127.0.0.1:8099\n`);
+
+// The bot needs the model loop and our bundle, not the coding agent's toolbox, skills, workspace
+// instructions (AGENTS.md), slash commands, subagents, schedules or presenter. Every such row is
+// disabled here so its prompt text never reaches the bot's context.
+const DISABLED = [
+  "agent-instructions",
+  "skill",
+  "skill-filesystem",
+  "skill-office",
+  "tool-skill",
+  "commands",
+  "command-compact",
+  "command-feedback",
+  "command-goal",
+  "plan-mode",
+  "goal",
+  "goal-round-driver",
+  "subagent",
+  "agent-team",
+  "subagent-spawn-in-process",
+  "subagent-fork-in-process",
+  "tool-subagent",
+  "tool-subagent-control",
+  "tool-subagent-fork",
+  "tool-agent-team",
+  "ptc-runtime",
+  "workflow-ptc",
+  "tool-workflow",
+  "tool-bash",
+  "tool-pwsh",
+  "tool-jobs",
+  "tool-fs",
+  "tool-fs-search",
+  "tool-working-directory",
+  "tool-plugin-manager",
+  "tool-todo",
+  "tool-goal",
+  "tool-web",
+  "web-search-deepseek",
+  "web-deepseek-api",
+  "web-fetch-http",
+  "tool-schedule",
+  "tool-ask-user",
+  "tool-office",
+  "office-kit",
+  "workspace-dependencies",
+  "tool-result-pruner",
+  "repeat-tool-reminder",
+  "session-title-llm",
+  "mcp-resources",
+  "present",
+  "file-reference-local",
+  "deliverable-file-references",
+  "config-editor",
+  "remote-access",
+];
+const patch = [
+  "- id: skai-mode",
+  "  name: skai-mode",
+  "  config:",
+  "    apiBase: http://127.0.0.1:8099",
+  ...DISABLED.flatMap((id) => [`- id: ${id}`, "  disabled: true"]),
+].join("\n");
+await writeFile(join(dir, "cordis.patch.yml"), `${patch}\n`);
 process.stderr.write(`profile ${PROFILE} ready (one runtime for all modes)\n`);
 
 process.stderr.write(`DSH_HOME ready: ${HOME}\n`);
