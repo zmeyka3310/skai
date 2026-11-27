@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Decider } from "./decider.js";
 import { DshRuntime } from "./dsh.js";
-import { billing, listTariffs, lookupAddress, routerVerdict } from "./synth.js";
+import { billing, bookVisit, listTariffs, lookupAddress, routerVerdict, visitWindows } from "./synth.js";
 import { CATEGORY, decodeDshMessage, decodeIngressMessage, encodeDshHistory, encodeIngressMessage } from "./wire.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -29,7 +29,11 @@ const BODY_LIMIT = 25 * 1024 * 1024;
 const BOOT = Date.now().toString(36);
 
 const AGENT_CATEGORIES = new Set(["SALES", "TECH_SUPPORT", "BILLING"]);
-const GREETING_RE = /^\s*(привет|приветик|здравствуй(те)?|добрый (день|вечер)|доброе утро|хай|hello|hi)(?![а-яёa-z])/iu;
+const GREETING_RE = /^\s*(привет\p{L}*|здравствуй(те)?|добр\p{L}+ (утр\p{L}*|день|дня|вечер\p{L}*)|хай|hello|hi)(?!\p{L})/iu;
+
+/** Greeting on its own: "привет", "доброго утречка!", not a greeting plus a request. */
+const isBareGreeting = (text) =>
+  GREETING_RE.test(text) && text.replace(/[^\p{L}\s]/gu, "").trim().split(/\s+/).filter(Boolean).length <= 3;
 const CLOSING = "Готово. Если понадобится — я здесь.";
 const GREETING = "Здравствуйте! Я Скай, помощник SkyNet. Подскажите адрес — улица, дом и квартира, — и я проверю, что можно подключить.";
 const ASK_ADDRESS = "Подскажите адрес: улица, дом и квартира. Без адреса не смогу проверить подключение.";
@@ -54,7 +58,7 @@ async function audit(record) {
 }
 
 function cannedFor(mode, intent, text) {
-  if (intent === "smalltalk") return GREETING_RE.test(text) ? GREETING : null;
+  if (intent === "smalltalk") return isBareGreeting(text) ? GREETING : null;
   if (mode === "BILLING" && intent === "lk_link") {
     return `Всё это есть в личном кабинете:\n${billing().links.map((link) => `• ${link.title}: ${link.url}`).join("\n")}`;
   }
@@ -158,7 +162,7 @@ async function handleMessage({ uid, category, text, image, media }) {
   }
   if (!text && !image) return { status: 400, body: { kind: "error", error: "empty_message", category } };
   const session = byUid(uid);
-  if (!session.history.some((message) => message.client === false) && GREETING_RE.test(text)) {
+  if (!session.history.some((message) => message.client === false) && isBareGreeting(text)) {
     session.history.push({ text, client: true }, { text: GREETING, client: false });
     lastTurns.set(String(uid), { category, kind: "canned", intent: "smalltalk", mode: category, reason: "greeting" });
     await audit({ kind: "canned", uid, category, intent: "smalltalk", reason: "greeting" });
@@ -291,6 +295,7 @@ const server = createServer(async (request, response) => {
     }
     // Tool-facing synthetic data (the mode agents call these).
     if (request.method === "GET" && url.pathname === "/v1/facts/billing") return json(response, 200, billing());
+    if (request.method === "GET" && url.pathname === "/v1/visit/windows") return json(response, 200, visitWindows());
     if (request.method === "GET" && url.pathname.startsWith("/v1/facts/")) {
       const kind = url.pathname.split("/").pop();
       const args = Object.fromEntries(url.searchParams);
@@ -298,6 +303,14 @@ const server = createServer(async (request, response) => {
       if (kind === "tariffs") return json(response, 200, listTariffs(args));
       if (kind === "router") return json(response, 200, routerVerdict(args));
       return json(response, 404, { error: "unknown_fact" });
+    }
+    if (request.method === "POST" && url.pathname === "/v1/visit/book") {
+      const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
+      const result = bookVisit(payload);
+      if (result.error) return json(response, 400, result);
+      await mkdir(VAR, { recursive: true });
+      await appendFile(join(VAR, "visits.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...result })}\n`);
+      return json(response, 200, result);
     }
     if (request.method === "POST" && (url.pathname === "/v1/leads" || url.pathname === "/v1/incidents")) {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");

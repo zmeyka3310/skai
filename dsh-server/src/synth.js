@@ -31,6 +31,7 @@ const TARIFFS = [
 const ROUTERS = [
   { model: "TP-Link Archer C6", ports_mbps: 100, wifi: "Wi-Fi 5", verdict: "limited", reason: "порты 100 Мбит ограничат гигабитный тариф" },
   { model: "Keenetic Giga", ports_mbps: 1000, wifi: "Wi-Fi 6", verdict: "ok", reason: null },
+  { model: "TP-Link EC220-G5", ports_mbps: 100, wifi: "Wi-Fi 5", verdict: "limited", reason: "порты 100 Мбит ограничат тариф быстрее 100 Мбит" },
   { model: "Роутер SkyNet", ports_mbps: 1000, wifi: "Wi-Fi 6", verdict: "ok", reason: null, skynet: true },
 ];
 
@@ -95,5 +96,27 @@ export function billing() {
       { title: "Детализация", url: "https://lk.skynet.example/details" },
       { title: "Квитанции", url: "https://lk.skynet.example/receipts" },
     ],
+  };
+}
+
+const VISIT_WINDOWS = [
+  { id: "w1", date: "2026-11-28", from: "10:00", to: "12:00" },
+  { id: "w2", date: "2026-11-28", from: "15:00", to: "17:00" },
+  { id: "w3", date: "2026-11-30", from: "12:00", to: "14:00" },
+];
+
+export function visitWindows() {
+  return { windows: VISIT_WINDOWS, note: "выезд мастера по Санкт-Петербургу, окно 2 часа" };
+}
+
+export function bookVisit({ address_ref, window_id, comment }) {
+  const window = VISIT_WINDOWS.find((item) => item.id === window_id);
+  if (!window) return { error: "unknown_window", windows: VISIT_WINDOWS };
+  return {
+    visit_id: `visit_${Date.now().toString(36)}`,
+    status: "booked",
+    address_ref,
+    window,
+    comment: comment ?? null,
   };
 }

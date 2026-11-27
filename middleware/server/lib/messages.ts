@@ -37,7 +37,12 @@ export async function readClientMessage(event: H3Event): Promise<IngressMessage>
   return { text: message.text, client: true, ...(Object.hasOwn(message, 'media') ? { media: message.media } : {}) };
 }
 
-const greeting = /^\s*(привет|приветик|здравствуй(те)?|добрый (день|вечер)|доброе утро|хай|hello|hi)(?![а-яёa-z])/iu;
+const greeting = /^\s*(привет\p{L}*|здравствуй(те)?|добр\p{L}+ (утр\p{L}*|день|дня|вечер\p{L}*)|хай|hello|hi)(?!\p{L})/iu;
+const greetingWords = 3;
+
+/** A greeting on its own ("привет", "доброго утречка!"), not a greeting followed by a request. */
+export const isBareGreeting = (text: string): boolean =>
+  greeting.test(text) && text.replace(/[^\p{L}\s]/gu, "").trim().split(/\s+/).filter(Boolean).length <= greetingWords;
 
 /** A question about the dialogue itself is not off-topic. */
 const meta = /(что|о ч[её]м).{0,30}(говорил|сказал|спрашивал|писал)|(ранее|выше|до этого|повтори)/iu;

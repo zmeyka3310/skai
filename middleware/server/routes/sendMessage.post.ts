@@ -2,7 +2,7 @@ import { createError, defineEventHandler, setResponseHeader } from 'h3';
 import { requireSession } from '../lib/auth';
 import { decide, options, question, type Category } from '../lib/decision';
 import { decodeHistory, getHistory, relay, sendMessage } from '../lib/dsh';
-import { buildState, isGreeting, isMetaQuestion, readClientMessage } from '../lib/messages';
+import { buildState, isBareGreeting, isMetaQuestion, readClientMessage } from '../lib/messages';
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'cache-control', 'no-store');
@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
   // A question about the dialogue itself ("what did I say before?") is not off-topic: hand it
   // to the agent, which has the history, instead of returning 422.
   let category: Category;
-  if (isGreeting(message.text) && state.length === 1) {
+  if (isBareGreeting(message.text) && state.length === 1) {
     category = 'TECH_SUPPORT';
   } else {
     const decided = await decide({ state, question, options });
