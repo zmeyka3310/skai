@@ -10,7 +10,7 @@
  * either get a canned reply or the mode's DSH agent with its own system prompt and tools.
  */
 import { createServer } from "node:http";
-import { appendFile, mkdir } from "node:fs/promises";
+import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Decider } from "./decider.js";
@@ -76,8 +76,17 @@ async function answer({ category, text, image, uid }) {
   const needsAgent = route ? route.needsAgent >= Number(process.env.AGENT_THRESHOLD ?? 0.5) : true;
   const canned = needsAgent ? null : cannedFor(category, intent, text);
   if (canned) {
-    await audit({ kind: "canned", uid, category, intent, decision: route, degraded });
-    return { text: canned, kind: "canned", intent, decision: route, degraded };
+    await audit({ kind: "canned", uid, category, intent, decision: route, degraded, deciderMs: routeMs });
+    return {
+      text: canned,
+      kind: "canned",
+      intent,
+      decision: route,
+      degraded,
+      deciderMs: routeMs,
+      needsAgent: route?.needsAgent ?? null,
+      probabilities: route?.probabilities ?? null,
+    };
   }
 
   const agentStarted = Date.now();
@@ -93,7 +102,49 @@ async function answer({ category, text, image, uid }) {
     deciderMs: routeMs,
     agentMs: Date.now() - agentStarted,
   });
-  return { text: turn.text, kind: "agent", intent, decision: route, degraded };
+  return {
+    text: turn.text,
+    kind: "agent",
+    intent,
+    decision: route,
+    degraded,
+    deciderMs: routeMs,
+    agentMs: Date.now() - agentStarted,
+    needsAgent: route?.needsAgent ?? null,
+    probabilities: route?.probabilities ?? null,
+  };
+}
+
+/** Category routing shared by the middleware path and the live console. */
+async function handleMessage({ uid, category, text, image, media }) {
+  if (category === "ABUSE") {
+    await audit({ kind: "rejected", uid, category, reason: "abuse" });
+    return { status: 403, body: { kind: "rejected", error: "abuse_not_accepted", category } };
+  }
+  if (category === "END") {
+    const session = byUid(uid);
+    session.closed = true;
+    session.history.push({ text: CLOSING, client: false });
+    await audit({ kind: "end", uid, category });
+    return { status: 200, body: { kind: "end", text: CLOSING, category } };
+  }
+  if (category === "HUMAN") {
+    await mkdir(VAR, { recursive: true });
+    await appendFile(join(VAR, "crm.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), uid, text })}\n`);
+    byUid(uid).history.push({ text, client: true }, { text: "Зову человека.", client: false });
+    await audit({ kind: "handoff", uid, category });
+    return { status: 200, body: { kind: "handoff", text: "Зову человека.", category } };
+  }
+  if (!AGENT_CATEGORIES.has(category)) {
+    return { status: 400, body: { kind: "error", error: "unknown_category", category } };
+  }
+  if (!text && !image) return { status: 400, body: { kind: "error", error: "empty_message", category } };
+  const session = byUid(uid);
+  session.history.push({ text, client: true, ...(media?.length ? { media } : {}) });
+  const result = await answer({ category, text, image, uid });
+  const reply = result.text || "Не смог сформулировать ответ. Попробуйте ещё раз или позовите оператора.";
+  session.history.push({ text: reply, client: false });
+  return { status: 200, body: { category, ...result, text: reply } };
 }
 
 function authorized(request) {
@@ -130,6 +181,21 @@ function json(response, status, payload) {
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
   try {
+    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/live")) {
+      const page = await readFile(join(HERE, "live.html"));
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-length": page.length });
+      return response.end(page);
+    }
+    if (request.method === "POST" && url.pathname === "/v1/live/message") {
+      const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
+      const result = await handleMessage({
+        uid: payload.uid ?? "live",
+        category: payload.category ?? "SALES",
+        text: payload.text,
+        image: payload.image,
+      });
+      return json(response, result.status, result.body);
+    }
     if (request.method === "GET" && url.pathname === "/health") {
       return json(response, 200, { status: "ok", decider: await decider.health(), modes: [...AGENT_CATEGORIES] });
     }
@@ -168,43 +234,18 @@ const server = createServer(async (request, response) => {
         response.writeHead(400).end();
         return;
       }
-      const category = CATEGORY[dshMessage.category];
-      const uid = dshMessage.uid.toString();
-      const text = dshMessage.message.text.trim();
-      const session = byUid(uid);
-
-      if (category === "ABUSE") {
-        await audit({ kind: "rejected", uid, category, reason: "abuse" });
-        response.writeHead(403).end();
+      const result = await handleMessage({
+        uid: dshMessage.uid.toString(),
+        category: CATEGORY[dshMessage.category],
+        text: dshMessage.message.text.trim(),
+        image: dshMessage.message.media?.toString("base64"),
+        media: dshMessage.message.media,
+      });
+      if (result.status !== 200) {
+        response.writeHead(result.status).end();
         return;
       }
-      if (category === "END") {
-        session.closed = true;
-        session.history.push({ text: CLOSING, client: false });
-        await audit({ kind: "end", uid, category });
-        return protobuf(response, 200, encodeIngressMessage({ text: CLOSING, client: false }));
-      }
-      if (category === "HUMAN") {
-        await mkdir(VAR, { recursive: true });
-        await appendFile(join(VAR, "crm.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), uid, text })}\n`);
-        session.history.push({ text, client: true }, { text: "Зову человека.", client: false });
-        await audit({ kind: "handoff", uid, category });
-        return protobuf(response, 200, encodeIngressMessage({ text: "Зову человека.", client: false }));
-      }
-      if (!AGENT_CATEGORIES.has(category)) {
-        response.writeHead(400).end();
-        return;
-      }
-      if (!text && !dshMessage.message.media?.length) {
-        response.writeHead(400).end();
-        return;
-      }
-
-      session.history.push({ text, client: true, ...(dshMessage.message.media?.length ? { media: dshMessage.message.media } : {}) });
-      const result = await answer({ category, text, image: dshMessage.message.media?.toString("base64"), uid });
-      const reply = result.text || "Не смог сформулировать ответ. Попробуйте ещё раз или позовите оператора.";
-      session.history.push({ text: reply, client: false });
-      return protobuf(response, 200, encodeIngressMessage({ text: reply, client: false }));
+      return protobuf(response, 200, encodeIngressMessage({ text: result.body.text, client: false }));
     }
     response.writeHead(404).end();
   } catch (error) {

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkyNet · DSH live</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; background: #0f1115; color: #e6e8ee; }
+  header { padding: 14px 20px; border-bottom: 1px solid #232838; display: flex; gap: 12px; align-items: baseline; }
+  header b { font-size: 16px; }
+  header span { color: #8b93a7; font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 0; height: calc(100vh - 56px); }
+  #chat { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid #232838; }
+  #log { flex: 1; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .msg { max-width: 760px; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; }
+  .user { align-self: flex-end; background: #1d4ed8; color: #fff; border-bottom-right-radius: 4px; }
+  .bot { align-self: flex-start; background: #1a1f2b; border: 1px solid #232838; border-bottom-left-radius: 4px; }
+  .meta { font-size: 11px; color: #8b93a7; margin-top: 6px; }
+  form { display: flex; gap: 10px; padding: 14px 20px; border-top: 1px solid #232838; }
+  select, textarea, button { font: inherit; border-radius: 10px; border: 1px solid #2a3145; background: #151a24; color: #e6e8ee; }
+  select { padding: 10px 12px; }
+  textarea { flex: 1; resize: none; padding: 10px 12px; height: 52px; }
+  button { padding: 10px 18px; background: #1d4ed8; border-color: #1d4ed8; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  aside { padding: 18px 20px; overflow-y: auto; }
+  aside h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #8b93a7; }
+  .card { background: #151a24; border: 1px solid #232838; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  .kv { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 3px 0; }
+  .kv span:first-child { color: #8b93a7; }
+  .bar { height: 6px; background: #232838; border-radius: 3px; overflow: hidden; margin-top: 4px; }
+  .bar > i { display: block; height: 100%; background: #38bdf8; }
+  .intent { margin-top: 10px; font-size: 13px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #232838; }
+  .pill.agent { background: #7c2d12; } .pill.canned { background: #14532d; }
+  .hint { color: #8b93a7; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <b>SkyNet · DSH live</b>
+  <span>один DSH-runtime и один decider; режим выбирается вручную, как это делает middleware</span>
+</header>
+<main>
+  <section id="chat">
+    <div id="log"></div>
+    <form id="form">
+      <select id="category" title="DshCategory">
+        <option value="SALES">SALES</option>
+        <option value="TECH_SUPPORT">TECH_SUPPORT</option>
+        <option value="BILLING">BILLING</option>
+        <option value="HUMAN">HUMAN</option>
+        <option value="END">END</option>
+        <option value="ABUSE">ABUSE</option>
+      </select>
+      <textarea id="text" placeholder="Напишите сообщение…"></textarea>
+      <button id="send">Отправить</button>
+    </form>
+  </section>
+  <aside>
+    <h3>Решение</h3>
+    <div class="card" id="decision"><span class="hint">Здесь появятся категория, раунд decider, вероятности и время.</span></div>
+    <h3>Как это читать</h3>
+    <div class="card hint">
+      <p>decider отвечает на два типизированных вопроса: «нужен ли агент» (noul, порог 0.5) и «что хочет пользователь» (choice, вероятности по вариантам).</p>
+      <p>Если агент не нужен — печатается заготовка, модель не вызывается. Если нужен — ход уходит в DSH с директивой <code>[SKAI_MODE …]</code>.</p>
+      <p><code>ABUSE</code> не доходит до модели: 403 и запись в аудит.</p>
+    </div>
+  </aside>
+</main>
+<script>
+const log = document.getElementById("log");
+const decision = document.getElementById("decision");
+const form = document.getElementById("form");
+const send = document.getElementById("send");
+const uid = "live-" + Math.random().toString(36).slice(2, 8);
+
+function add(text, who, meta) {
+  const div = document.createElement("div");
+  div.className = "msg " + who;
+  div.textContent = text;
+  if (meta) {
+    const m = document.createElement("div");
+    m.className = "meta";
+    m.textContent = meta;
+    div.appendChild(m);
+  }
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function pct(value) { return Math.round(Number(value ?? 0) * 100); }
+
+function renderDecision(d) {
+  const rows = Object.entries(d.probabilities ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, p]) => `<div class="intent">${name} <b>${pct(p)}%</b><div class="bar"><i style="width:${pct(p)}%"></i></div></div>`)
+    .join("");
+  decision.innerHTML = `
+    <div class="kv"><span>категория</span><b>${d.category}</b></div>
+    <div class="kv"><span>решение</span><b class="pill ${d.kind === "agent" ? "agent" : "canned"}">${d.kind}</b></div>
+    <div class="kv"><span>нужен агент (noul)</span><b>${pct(d.needsAgent)}%</b></div>
+    <div class="kv"><span>intent</span><b>${d.intent}</b></div>
+    <div class="kv"><span>decider</span><b>${d.deciderMs ?? "—"} мс</b></div>
+    <div class="kv"><span>агент</span><b>${d.agentMs ?? "—"} мс</b></div>
+    ${d.degraded ? '<div class="kv"><span>decider</span><b>недоступен</b></div>' : ""}
+    <div>${rows}</div>`;
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = document.getElementById("text").value.trim();
+  if (!text) return;
+  const category = document.getElementById("category").value;
+  add(text, "user", category);
+  document.getElementById("text").value = "";
+  send.disabled = true;
+  const started = Date.now();
+  try {
+    const response = await fetch("/v1/live/message", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ uid, category, text }),
+    });
+    const body = await response.json();
+    if (response.status === 403) add("Отклонено до модели (ABUSE).", "bot", `${Date.now() - started} мс`);
+    else add(body.text, "bot", `${body.kind ?? ""} · ${Date.now() - started} мс`);
+    renderDecision({ category, ...body });
+  } catch (error) {
+    add("Ошибка: " + error.message, "bot");
+  } finally {
+    send.disabled = false;
+    document.getElementById("text").focus();
+  }
+});
+</script>
+</body>
+</html>
