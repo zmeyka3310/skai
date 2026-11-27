@@ -32,9 +32,11 @@ Middleware релеит ответ клиенту как есть (см. `middle
 
 ## Агент и инструменты
 
-Профили `skai-sales`, `skai-tech`, `skai-billing` собираются из `dsh-base` + `dsh-sdk-app` +
-локального бандла `mode-plugin`. Бандл на каждый профиль задаёт **свой системный промпт** и
-**свой набор инструментов** и монотонным guard'ом запрещает всё остальное.
+**Один** runtime на все режимы: профиль `skai` (`dsh-base` + `dsh-sdk-app` + локальный бандл
+`mode-plugin`), одна сессия на `uid`, одна модель decider. Режим приходит в каждом ходе
+служебной строкой `[SKAI_MODE <CATEGORY>]` от стены; бандл объясняет режимы в системном
+промпте, регистрирует весь доменный набор инструментов и монотонным guard'ом запрещает всё
+остальное (base-инструменты кодинга недоступны).
 
 Инструменты: `skai_lookup_address`, `skai_list_tariffs`, `skai_router`, `skai_create_lead`
 (SALES), `skai_create_incident` (TECH_SUPPORT), `skai_billing_links` (BILLING). Факты —
@@ -48,10 +50,11 @@ Middleware релеит ответ клиенту как есть (см. `middle
 
 ```sh
 node dsh-server/scripts/bootstrap.mjs          # профили в var/dsh-home
-var/venv/bin/python dsh-server/decider/server.py \
-  --model-dir var/models/pplx-decider-flash-v1.3 --port 8080 --device cpu --warm
+OMP_NUM_THREADS=4 nice -n 10 var/venv/bin/python dsh-server/decider/server.py \
+  --model-dir var/models/pplx-decider-flash-v1.3 --port 8080 --device cpu --warm --mode isolated
 node dsh-server/src/server.js                  # :8099
-node dsh-server/scripts/selftest.mjs SALES "Хочу подключить, Невский 28, кв. 5" 13
+node dsh-server/scripts/chat.mjs         # 8 ходов + вторая сессия
+node dsh-server/scripts/selftest.mjs SALES "Невский 28, кв. 5" 13
 ```
 
 `var/` в `.gitignore`: веса, venv, история, CRM, аудит и ключи не коммитятся.
@@ -70,18 +73,31 @@ OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 nice -n 10 var/venv/bin/python dsh-server/de
 Сервис прогревает по одному агенту на режим при старте; это три процесса `dsh`, они почти
 не грузят CPU, пока не идёт ход.
 
-## Проверено
+## Проверено (один runtime, один decider)
 
-- `ABUSE` → 403, в историю не пишется; `END` и `HUMAN` → заготовленные ответы; история
-  отдаётся в `DshHistory` и читается клиентом как `IngressHistory`.
-- SALES: агент вызывает `skai_lookup_address`/`skai_list_tariffs` и отвечает по тарифам
-  (46 с; большая часть — decider на CPU).
-- BILLING: ссылки в ЛК.
+Диалог из 8 ходов в одной сессии + параллельная вторая сессия на том же runtime:
+
+| Ход | Что сделал | Ответ |
+|---|---|---|
+| SALES «хочу подключить» | без адреса не обещает | просит улицу, дом, квартиру |
+| SALES «Невский 28, кв. 5» | `skai_lookup_address` + `skai_list_tariffs` | все 4 тарифа, промо 350 ₽ на 3 мес, «Легаси» недоступен с причиной |
+| SALES «роутер Archer C6» | `skai_router` | порты 100 Мбит обрежут гигабит, предложен роутер SkyNet |
+| TECH_SUPPORT «роутер красный» | адрес + плановая авария до 23:00 | диагностика по шагам, один вопрос за раз |
+| BILLING «списали больше» | `skai_billing_links` | сумм не выдумывает, ссылки на детализацию/баланс, спор — оператор |
+| HUMAN | CRM-заглушка | «Зову человека.» (3 мс) |
+| END | закрытие | «Готово…» (2 мс) |
+| ABUSE | отказ до модели | `403` (1 мс) |
+| вторая сессия «Лиговский 100» | тот же runtime | витая пара, доступен только 100 Мбит |
+
+Запрет лишних инструментов: «выполни `ls -la /`» → отказ без вызова инструмента.
+
+Латентность хода: 8–13 с (decider на CPU + один агентский ход), служебные категории — мс.
 
 ## Не проверено / ограничения
 
 - Изображения: триаж на стороне middleware, сюда приходят только `pass`; vision-путь не
   прогонялся.
-- История и сессии живут в памяти процесса; рестарт их теряет (middleware переживает).
+- История между рестартами не переживает процесс: сессии DSH durable, но `uid`-история
+  сервиса — в памяти.
 - Нет стриминга; ответ приходит целиком.
 - `END` не удаляет историю, а только закрывает текущий диалог.

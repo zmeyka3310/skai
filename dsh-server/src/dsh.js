@@ -1,11 +1,11 @@
-/** A long-lived DSH SDK runtime (one per mode profile) spoken to over newline JSON-RPC. */
+/** One long-lived DSH SDK runtime shared by every mode, spoken to over newline JSON-RPC. */
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
 const DEFAULT_BIN = "/home/zmeyka/.npm/_npx/1e7f6d9597241db0/node_modules/.bin/dsh";
 
 export class DshRuntime {
-  constructor({ profile, dshHome, cwd, bin = process.env.DSH_BIN ?? DEFAULT_BIN, provider, model }) {
+  constructor({ dshHome, cwd, profile = "skai", bin = process.env.DSH_BIN ?? DEFAULT_BIN, provider, model }) {
     this.profile = profile;
     this.dshHome = dshHome;
     this.cwd = cwd;
@@ -25,19 +25,13 @@ export class DshRuntime {
     this.ready = new Promise((resolve, reject) => {
       this.child = spawn(this.bin, ["--profile", this.profile], {
         cwd: this.cwd,
-        env: {
-          ...process.env,
-          DSH_HOME: this.dshHome,
-          DSH_TOOLS_MODE: "native",
-          DEEPSEEK_HARNESS_SDK: "1",
-        },
+        env: { ...process.env, DSH_HOME: this.dshHome, DSH_TOOLS_MODE: "native" },
         stdio: ["pipe", "pipe", "pipe"],
       });
-      const lines = createInterface({ input: this.child.stdout });
-      lines.on("line", (line) => this.#onLine(line));
-      this.child.stderr.on("data", (chunk) => process.stderr.write(`[dsh:${this.profile}] ${chunk}`));
+      createInterface({ input: this.child.stdout }).on("line", (line) => this.#onLine(line));
+      this.child.stderr.on("data", (chunk) => process.stderr.write(`[dsh] ${chunk}`));
       this.child.on("exit", (code) => {
-        const error = new Error(`dsh ${this.profile} exited with ${code}`);
+        const error = new Error(`dsh exited with ${code}`);
         for (const { reject: fail } of this.pending.values()) fail(error);
         this.pending.clear();
         this.ready = null;
@@ -55,12 +49,11 @@ export class DshRuntime {
 
   #write(frame) {
     if (!this.child?.stdin.writable) throw new Error("dsh runtime is not running");
-    if (process.env.DEBUG_DSH) process.stderr.write(`-> ${JSON.stringify(frame).slice(0, 400)}\n`);
     this.child.stdin.write(`${JSON.stringify(frame)}\n`);
   }
 
   #onLine(line) {
-    if (process.env.DEBUG_DSH) process.stderr.write(`<- ${line.slice(0, 400)}\n`);
+    if (process.env.DEBUG_DSH) process.stderr.write(`<- ${line.slice(0, 300)}\n`);
     let frame;
     try {
       frame = JSON.parse(line);
@@ -76,7 +69,6 @@ export class DshRuntime {
       return;
     }
     if (frame.id !== undefined && frame.method) {
-      // server-to-client requests we do not use: refuse instead of hanging the runtime
       this.#write({ jsonrpc: "2.0", id: frame.id, error: { code: -32601, message: "unsupported" } });
       return;
     }
@@ -85,7 +77,7 @@ export class DshRuntime {
       return;
     }
     if (frame.method === "session.query.completed") {
-      const key = `${frame.params.sessionId}`;
+      const key = String(frame.params.sessionId);
       const waiter = this.waiters.get(key);
       if (!waiter) return;
       this.waiters.delete(key);
@@ -103,6 +95,7 @@ export class DshRuntime {
       const blocks = event.data?.message?.content ?? [];
       const text = blocks.filter((block) => block.type === "text").map((block) => block.text).join("");
       if (text) this.turnText.set(key, (this.turnText.get(key) ?? "") + text);
+      if (process.env.DEBUG_DSH) process.stderr.write(`assistant text ${text.length} for ${key}: ${text.slice(0, 80)}\n`);
       return;
     }
     if (event?.type !== "turn/end") return;
@@ -110,6 +103,7 @@ export class DshRuntime {
     if (!waiter) return;
     this.waiters.delete(key);
     const reason = event.data?.reason ?? {};
+    if (process.env.DEBUG_DSH) process.stderr.write(`turn/end ${key} text=${(this.turnText.get(key) ?? "").length}\n`);
     waiter.resolve({
       finalResponse: this.turnText.get(key) ?? "",
       finishReason: reason.kind ?? null,
@@ -138,20 +132,16 @@ export class DshRuntime {
     });
   }
 
-  async ask(sessionId, text, imageBase64) {
+  /** One turn: a trusted mode directive followed by the user's message. */
+  async ask(sessionId, text, mode, imageBase64) {
     await this.start();
-    const contentBlocks = [];
+    const contentBlocks = [{ type: "text", text: `[SKAI_MODE ${mode}]` }];
     if (imageBase64) contentBlocks.push({ type: "image", data: imageBase64, mimeType: "image/jpeg" });
     contentBlocks.push({ type: "text", text });
-    const completed = new Promise((resolve, reject) => {
-      this.waiters.set(sessionId, { resolve, reject });
-      setTimeout(() => {
-        if (this.waiters.delete(sessionId)) reject(new Error("turn timed out"));
-      }, 180000);
-    });
-    await this.request("session/query", { sessionId, contentBlocks });
+    const completed = new Promise((resolve) => this.waiters.set(String(sessionId), { resolve }));
+    await this.request("session/query", { sessionId: String(sessionId), contentBlocks });
     const result = await completed;
-    return { text: result.finalResponse ?? "", finishReason: result.finishReason ?? null };
+    return { text: result.finalResponse, finishReason: result.finishReason, error: result.error };
   }
 
   stop() {

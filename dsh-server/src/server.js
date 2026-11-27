@@ -25,14 +25,15 @@ const DSH_HOME = process.env.SKAI_DSH_HOME ?? join(ROOT, "var", "dsh-home");
 const AGENT_CWD = process.env.AGENT_CWD ?? join(ROOT, "var", "agent-workspace");
 const VAR = join(ROOT, "var");
 const BODY_LIMIT = 25 * 1024 * 1024;
+const BOOT = Date.now().toString(36);
 
-const PROFILES = { SALES: "skai-sales", TECH_SUPPORT: "skai-tech", BILLING: "skai-billing" };
+const AGENT_CATEGORIES = new Set(["SALES", "TECH_SUPPORT", "BILLING"]);
 const CLOSING = "Готово. Если понадобится — я здесь.";
 const GREETING = "Здравствуйте! Я Скай, помощник SkyNet. Подскажите адрес — улица, дом и квартира, — и я проверю, что можно подключить.";
 const ASK_ADDRESS = "Подскажите адрес: улица, дом и квартира. Без адреса не смогу проверить подключение.";
 
 const decider = new Decider();
-const runtimes = new Map();
+const runtime = new DshRuntime({ dshHome: DSH_HOME, cwd: AGENT_CWD });
 const sessions = new Map(); // uid -> { history: IngressMessage[], closed: boolean }
 
 const byUid = (uid) => {
@@ -46,13 +47,6 @@ async function audit(record) {
   await appendFile(join(VAR, "audit.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...record })}\n`);
 }
 
-function runtimeFor(mode) {
-  if (!runtimes.has(mode)) {
-    runtimes.set(mode, new DshRuntime({ profile: PROFILES[mode], dshHome: DSH_HOME, cwd: AGENT_CWD }));
-  }
-  return runtimes.get(mode);
-}
-
 function cannedFor(mode, intent, text) {
   if (intent === "smalltalk") return GREETING;
   if (mode === "BILLING" && intent === "lk_link") {
@@ -64,7 +58,7 @@ function cannedFor(mode, intent, text) {
 
 /** One turn: pick the reply by category, then by a decider routing round or the mode agent. */
 async function answer({ category, text, image, uid }) {
-  if (!PROFILES[category]) return { text: "", kind: "noop" };
+  if (!AGENT_CATEGORIES.has(category)) return { text: "", kind: "noop" };
 
   let route = null;
   let degraded = false;
@@ -83,8 +77,7 @@ async function answer({ category, text, image, uid }) {
     return { text: canned, kind: "canned", intent, decision: route, degraded };
   }
 
-  const runtime = runtimeFor(category);
-  const turn = await runtime.ask(`${category.toLowerCase()}:${uid}`, text, image);
+  const turn = await runtime.ask(`${BOOT}:${uid}`, text, category, image);
   await audit({ kind: "agent", uid, category, intent, decision: route, degraded, finishReason: turn.finishReason });
   return { text: turn.text, kind: "agent", intent, decision: route, degraded };
 }
@@ -124,7 +117,7 @@ const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
   try {
     if (request.method === "GET" && url.pathname === "/health") {
-      return json(response, 200, { status: "ok", decider: await decider.health(), modes: Object.keys(PROFILES) });
+      return json(response, 200, { status: "ok", decider: await decider.health(), modes: [...AGENT_CATEGORIES] });
     }
     // Tool-facing synthetic data (the mode agents call these).
     if (request.method === "GET" && url.pathname === "/v1/facts/billing") return json(response, 200, billing());
@@ -184,7 +177,7 @@ const server = createServer(async (request, response) => {
         await audit({ kind: "handoff", uid, category });
         return protobuf(response, 200, encodeIngressMessage({ text: "Зову человека.", client: false }));
       }
-      if (!PROFILES[category]) {
+      if (!AGENT_CATEGORIES.has(category)) {
         response.writeHead(400).end();
         return;
       }
@@ -208,13 +201,13 @@ const server = createServer(async (request, response) => {
 
 server.listen(PORT, "127.0.0.1", () => {
   process.stderr.write(`skai dsh-server on http://127.0.0.1:${PORT}\n`);
-  // Warm one agent runtime per mode so the first real turn does not pay profile + model-list startup.
-  for (const mode of Object.keys(PROFILES)) runtimeFor(mode).start().catch((error) => process.stderr.write(`warm ${mode}: ${error.message}\n`));
+  // One runtime for every mode; warm it so the first turn does not pay profile + model-list startup.
+  runtime.start().catch((error) => process.stderr.write(`warm: ${error.message}\n`));
 });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
-    for (const runtime of runtimes.values()) runtime.stop();
+    runtime.stop();
     server.close(() => process.exit(0));
   });
 }

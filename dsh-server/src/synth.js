@@ -1,15 +1,28 @@
 /** Deterministic synthetic SkyNet domain for the demo; unknown addresses are labelled by the decider. */
 
-const HOUSES = new Map([
-  ["невский|28", { street: "Невский проспект", house: "28", area: "Центральный", status: "connected", technology: "fiber", max_mbps: 1000, eta: null }],
-  ["лиговский|100", { street: "Лиговский проспект", house: "100", area: "Центральный", status: "connected", technology: "twisted", max_mbps: 100, eta: null }],
-  ["ленина|5", { street: "улица Ленина", house: "5", area: "Петроградский", status: "in_progress", technology: "fiber", max_mbps: 1000, eta: "2026-12-20" }],
-  ["садовая|12", { street: "Садовая улица", house: "12", area: "Адмиралтейский", status: "none", technology: null, max_mbps: null, eta: null }],
-  ["рубинштейна|7", { street: "улица Рубинштейна", house: "7", area: "Центральный", status: "out_of_coverage", technology: null, max_mbps: null, eta: null }],
-]);
+const streetNorm = (street) =>
+  String(street)
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/[.,]/g, " ")
+    .replace(/\b(проспект|пр-т|пр)\b/g, "пр")
+    .replace(/\b(улица|ул)\b/g, "ул")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const key = (street, house) => `${streetNorm(street)}|${String(house).trim().toLowerCase()}`;
+
+const HOUSE_LIST = [
+  { street: "Невский проспект", house: "28", area: "Центральный", status: "connected", technology: "fiber", max_mbps: 1000, eta: null },
+  { street: "Лиговский проспект", house: "100", area: "Центральный", status: "connected", technology: "twisted", max_mbps: 100, eta: null },
+  { street: "улица Ленина", house: "5", area: "Петроградский", status: "in_progress", technology: "fiber", max_mbps: 1000, eta: "2026-12-20" },
+  { street: "Садовая улица", house: "12", area: "Адмиралтейский", status: "none", technology: null, max_mbps: null, eta: null },
+  { street: "улица Рубинштейна", house: "7", area: "Центральный", status: "out_of_coverage", technology: null, max_mbps: null, eta: null },
+];
+const HOUSES = new Map(HOUSE_LIST.map((house) => [key(house.street, house.house), house]));
 
 const TARIFFS = [
-  { id: "start-200", name: "Старт", mbps: 200, technology: "fiber", price: 450, promo: { price: 350, months: 3, scope: ["невский|28"] } },
+  { id: "start-200", name: "Старт", mbps: 200, technology: "fiber", price: 450, promo: { price: 350, months: 3, scope: [key("Невский проспект", "28")] } },
   { id: "home-500", name: "Дом", mbps: 500, technology: "fiber", price: 650, promo: null },
   { id: "gigabit-1000", name: "Гигабит", mbps: 1000, technology: "fiber", price: 950, promo: null },
   { id: "legacy-100", name: "Легаси", mbps: 100, technology: "twisted", price: 390, promo: null },
@@ -21,9 +34,8 @@ const ROUTERS = [
   { model: "Роутер SkyNet", ports_mbps: 1000, wifi: "Wi-Fi 6", verdict: "ok", reason: null, skynet: true },
 ];
 
-const OUTAGES = [{ address_key: "невский|28", until: "2026-11-27T23:00:00+03:00", scope: "оптика, весь дом", eta_known: true }];
+const OUTAGES = [{ address_key: key("Невский проспект", "28"), until: "2026-11-27T23:00:00+03:00", scope: "оптика, весь дом", eta_known: true }];
 
-const key = (street, house) => `${String(street).trim().toLowerCase()}|${String(house).trim().toLowerCase()}`;
 const ref = (street, house) => `addr_${Buffer.from(key(street, house)).toString("base64url").slice(0, 12)}`;
 const byRef = (addressRef) => [...HOUSES.entries()].find(([k]) => ref(...k.split("|")) === addressRef);
 

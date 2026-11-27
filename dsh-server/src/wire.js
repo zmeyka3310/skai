@@ -100,3 +100,11 @@ export function encodeDshHistory({ history = [], uid = 0n }) {
   if (uid) parts.push(field(2, 0, varint(uid)));
   return Buffer.concat(parts);
 }
+
+export function encodeDshMessage({ message, category, uid }) {
+  const categoryValue = typeof category === "number" ? category : CATEGORY_VALUE[category];
+  if (categoryValue === undefined) throw new Error(`unknown category ${category}`);
+  const parts = [lengthDelimited(1, encodeIngressMessage(message)), field(2, 0, varint(categoryValue))];
+  if (uid) parts.push(field(3, 0, varint(uid)));
+  return Buffer.concat(parts);
+}
