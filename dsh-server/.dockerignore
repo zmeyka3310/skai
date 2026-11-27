@@ -1,0 +1,10 @@
+**
+!package.json
+!mode-plugin/
+!mode-plugin/index.js
+!mode-plugin/package.json
+!mode-plugin/cordis.patch.yml
+!scripts/
+!scripts/bootstrap.mjs
+!src/
+!src/*.js

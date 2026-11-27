@@ -21,6 +21,7 @@ import { CATEGORY, decodeDshMessage, encodeDshHistory, encodeIngressMessage } fr
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 const PORT = Number(process.env.PORT ?? 8099);
+const HOST = process.env.HOST ?? "127.0.0.1";
 const DSH_HOME = process.env.SKAI_DSH_HOME ?? join(ROOT, "var", "dsh-home");
 const AGENT_CWD = process.env.AGENT_CWD ?? join(ROOT, "var", "agent-workspace");
 const VAR = join(ROOT, "var");
@@ -212,8 +213,8 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(PORT, "127.0.0.1", () => {
-  process.stderr.write(`skai dsh-server on http://127.0.0.1:${PORT}\n`);
+server.listen(PORT, HOST, () => {
+  process.stderr.write(`skai dsh-server on http://${HOST}:${PORT}\n`);
   // One runtime for every mode; warm it so the first turn does not pay profile + model-list startup.
   runtime.start().catch((error) => process.stderr.write(`warm: ${error.message}\n`));
 });

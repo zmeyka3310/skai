@@ -1,6 +1,6 @@
 # VPS deployment: GHCR + Watchtower
 
-GitHub Actions tests middleware and publishes both images for Linux `amd64` and `arm64` on pushes to `main` (or manual runs on `main`). Images are named `ghcr.io/<owner>/<repo>-middleware` and `ghcr.io/<owner>/<repo>-dsh`, with the full commit SHA as the build tag. Once both images are published, the workflow tags them as `latest` too. Set the repository Actions variable `SKAI_PROMOTE_DEPLOY=true` to also publish the rolling `deploy` tags used by Watchtower. Leave it unset while Dsh is a mock; only use SHA tags on a staging VPS in the meantime.
+GitHub Actions tests middleware and publishes both images for Linux `amd64` and `arm64` on pushes to `main` (or manual runs on `main`). Images are named `ghcr.io/<owner>/<repo>-middleware` and `ghcr.io/<owner>/<repo>-dsh`, with the full commit SHA as the build tag. Once both images are published, the workflow tags them as `latest` too. Set the repository Actions variable `SKAI_PROMOTE_DEPLOY=true` to also publish the rolling `deploy` tags used by Watchtower. Validate the real Dsh runtime on staging before enabling promotion.
 
 ## First deploy
 
@@ -8,6 +8,7 @@ On the VPS, install Docker Engine with the current Compose v2 plugin. Point the 
 
 - In the root `.env`, set `SKAI_IMAGE_PREFIX=ghcr.io/<owner>/<repo>` (lowercase) and `TRAEFIK_ACME_EMAIL` to your Let's Encrypt contact email. The production domain defaults to `skai.hudalla.dev`; set `SKAI_DOMAIN` only to use a different DNS name. For staging, set `SKAI_IMAGE_TAG=<full commit SHA>`; for auto-updates use `SKAI_IMAGE_TAG=deploy` after promotion is enabled and both tags exist.
 - Put `OPENROUTER_API_KEY` and any other app runtime settings in `middleware/.env` on the VPS. Restrict access to both env files. Docker administrators can inspect container environment variables; keep those accounts trusted.
+- For Dsh agent turns, set `DEEPSEEK_API_KEY` in `dsh-server/.env` on the VPS. If using the optional local decider, set `DECIDER_URL` to its URL as reachable from the Dsh container; the Python decider and model weights are not bundled. If setting `DSH_API_TOKEN`, use the same value in both service env files. Keep `dsh-server/.env` private too.
 - Create the registry config directory with `install -d -m 0700 deploy/.watchtower-docker`. For private GHCR packages, authenticate as a user with package read access and a classic PAT scoped to `read:packages`: use `docker --config "$PWD/deploy/.watchtower-docker" login ghcr.io -u <github-user> --password-stdin`, providing the PAT on stdin. Use a dedicated config without a host-only credential helper so Watchtower can read it too. For public packages, no login is needed.
 
 ```sh
@@ -15,7 +16,7 @@ docker --config "$PWD/deploy/.watchtower-docker" compose -f compose.yml -f compo
 curl --fail --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://skai.hudalla.dev/api/whoami
 ```
 
-The smoke check should print `204`. If the certificate isn't ready yet, check `docker compose -f compose.yml -f compose.prod.yml logs traefik` and retry. Only `/api` and `/api/*` are routed; this stack does not serve a frontend at `/`. Dsh is reachable by middleware at `http://dsh:4000`, with outbound internet access and no host port or Traefik route. Named volumes preserve middleware sessions and the ACME account and certificates across container replacement.
+The smoke check should print `204`. If the certificate isn't ready yet, check `docker compose -f compose.yml -f compose.prod.yml logs traefik` and retry. Only `/api` and `/api/*` are routed; this stack does not serve a frontend at `/`. Dsh is reachable by middleware at `http://dsh:8099`, with outbound internet access and no host port or Traefik route. Named volumes preserve middleware sessions and the ACME account and certificates across container replacement.
 
 Once the app runs on the `deploy` tags, enable the optional `autoupdate` profile. Without it, the first-deploy command starts Traefik, middleware and Dsh, but not Watchtower.
 
