@@ -8,12 +8,19 @@
  * Ошибки middleware отдаёт HTTP-статусом без тела, поэтому они переводятся в
  * стабильные виды (`kind`), а пользовательский текст берётся из локализации.
  * Cookie — HttpOnly и SameSite=Strict: запросы идут с `credentials: 'include'` и
- * только на тот origin, где смонтирован middleware.
+ * только на том origin, где смонтирован middleware.
+ *
+ * У каждого запроса есть таймаут: зависший прокси не должен оставлять интерфейс
+ * в состоянии «вечной загрузки» ([07 §1]).
+ * Отправку клиент не повторяет сам: middleware тоже никогда не ретраит `sendMessage`,
+ * а повторный POST без идентификатора хода (D4) рискует создать дубль.
  */
 
 import { decodeIngressHistory, decodeIngressMessage, encodeIngressMessage } from './proto.js';
 
 const PROTOBUF = 'application/x-protobuf';
+
+export const DEFAULT_TIMEOUTS = { whoami: 10_000, history: 10_000, send: 60_000 };
 
 export class TransportError extends Error {
   constructor(kind, status = 0, cause) {
@@ -34,29 +41,50 @@ export function kindForStatus(status) {
   return 'unavailable';
 }
 
-export function createHttpTransport({ apiBase = '/api', fetchImpl } = {}) {
+/**
+ * Прото-ответ должен быть текстом. Ответ другого типа (например, `DshMessage`)
+ * технически декодируется как protobuf, но даёт мусор: заменяющие символы и
+ * управляющие байты. Такой ответ лучше показать как ошибку, чем как «текст модели».
+ */
+export function looksLikeReplyText(text) {
+  if (!text) return true;
+  if (text.includes('\uFFFD')) return false;
+  return !/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(text);
+}
+
+export function createHttpTransport({ apiBase = '/api', fetchImpl, timeouts = {} } = {}) {
   const base = String(apiBase || '').replace(/\/+$/, '');
-  const request = async (path, init) => {
+  const limits = { ...DEFAULT_TIMEOUTS, ...timeouts };
+
+  const request = async (path, init, timeout) => {
     const doFetch = fetchImpl || globalThis.fetch;
     if (typeof doFetch !== 'function') throw new TransportError('config');
+
+    const signal =
+      init?.signal ||
+      (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(timeout)
+        : undefined);
+
     try {
-      return await doFetch(`${base}${path}`, { credentials: 'include', ...init });
+      return await doFetch(`${base}${path}`, { credentials: 'include', ...init, signal });
     } catch (cause) {
-      throw new TransportError('offline', 0, cause);
+      const aborted = cause?.name === 'TimeoutError' || cause?.name === 'AbortError';
+      throw new TransportError(aborted ? 'unavailable' : 'offline', 0, cause);
     }
   };
 
   return {
     /** Выдаёт/продлевает сессию. Возвращает true при успехе. */
     async whoami() {
-      const response = await request('/whoami', { method: 'GET' });
+      const response = await request('/whoami', { method: 'GET' }, limits.whoami);
       if (!response.ok) throw new TransportError(kindForStatus(response.status), response.status);
       return true;
     },
 
     /** История диалога (oldest-first). */
     async history() {
-      const response = await request('/history', { method: 'GET' });
+      const response = await request('/history', { method: 'GET' }, limits.history);
       if (!response.ok) throw new TransportError(kindForStatus(response.status), response.status);
       const bytes = new Uint8Array(await response.arrayBuffer());
       try {
@@ -66,24 +94,32 @@ export function createHttpTransport({ apiBase = '/api', fetchImpl } = {}) {
       }
     },
 
-    /** Отправка сообщения; возвращает ответ помощника. */
+    /** Отправка сообщения; возвращает ответ помощника. Повтор — только по решению пользователя. */
     async send(text) {
-      const response = await request('/sendMessage', {
-        method: 'POST',
-        headers: { 'content-type': PROTOBUF, accept: PROTOBUF },
-        body: encodeIngressMessage({ text, client: true }),
-      });
+      const response = await request(
+        '/sendMessage',
+        {
+          method: 'POST',
+          headers: { 'content-type': PROTOBUF, accept: PROTOBUF },
+          body: encodeIngressMessage({ text, client: true }),
+        },
+        limits.send,
+      );
       if (response.status === 204) return { text: '' };
       if (!response.ok) throw new TransportError(kindForStatus(response.status), response.status);
 
       const contentType = (response.headers.get('content-type') || '').toLowerCase();
       if (!contentType.includes('protobuf')) throw new TransportError('badReply', response.status);
       const bytes = new Uint8Array(await response.arrayBuffer());
+
+      let reply;
       try {
-        return decodeIngressMessage(bytes);
+        reply = decodeIngressMessage(bytes);
       } catch (cause) {
         throw new TransportError('badReply', response.status, cause);
       }
+      if (!looksLikeReplyText(reply.text)) throw new TransportError('badReply', response.status);
+      return reply;
     },
   };
 }

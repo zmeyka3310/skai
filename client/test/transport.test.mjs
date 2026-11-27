@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createHttpTransport, kindForStatus, TransportError } from '../src/transport.js';
+import { createHttpTransport, kindForStatus, looksLikeReplyText, TransportError } from '../src/transport.js';
 import { decodeIngressMessage, encodeIngressHistory, encodeIngressMessage } from '../src/proto.js';
 
 const PROTOBUF = 'application/x-protobuf';
@@ -111,4 +111,36 @@ test('пустой адрес сервиса — ошибка конфигура
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test('ответ не текст (например, DshMessage) — badReply, а не мусор в ленте', async () => {
+  // DshMessage{ message = IngressMessage } — поле 1 (wire 2), внутри текст с рамочными байтами
+  const inner = encodeIngressMessage({ text: 'ответ', client: false });
+  const outer = new Uint8Array([0x0a, inner.length, ...inner]);
+  const fetchImpl = fakeFetch({
+    'POST /api/sendMessage': { status: 200, headers: { 'content-type': PROTOBUF }, body: outer },
+  });
+  const transport = createHttpTransport({ apiBase: '/api', fetchImpl });
+  await assert.rejects(transport.send('текст'), (error) => error.kind === 'badReply');
+});
+
+test('looksLikeReplyText: отсекает управляющие байты и заменяющие символы', () => {
+  assert.equal(looksLikeReplyText('обычный текст'), true);
+  assert.equal(looksLikeReplyText(''), true);
+  assert.equal(looksLikeReplyText('битый \u0001 текст'), false);
+  assert.equal(looksLikeReplyText('битый \uFFFD текст'), false);
+});
+
+test('таймаут запроса — kind=unavailable, а не вечная загрузка', async () => {
+  const timeout = Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+  const fetchImpl = fakeFetch({ 'GET /api/history': timeout });
+  const transport = createHttpTransport({ apiBase: '/api', fetchImpl });
+  await assert.rejects(transport.history(), (error) => error.kind === 'unavailable');
+});
+
+test('у запросов есть сигнал таймаута', async () => {
+  const fetchImpl = fakeFetch({ 'GET /api/whoami': { status: 204 } });
+  const transport = createHttpTransport({ apiBase: '/api', fetchImpl, timeouts: { whoami: 1234 } });
+  await transport.whoami();
+  assert.ok(fetchImpl.calls[0].init.signal instanceof AbortSignal);
 });

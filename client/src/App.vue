@@ -5,13 +5,13 @@ import mascotData from './mascot.json';
 import thinkData from './mascot-think.json';
 import quietData from './mascot-quiet.json';
 import { createHttpTransport } from './transport.js';
-import ru from './texts.ru.js';
+import texts from './texts.js';
 
 const props = defineProps({
   config: { type: Object, default: () => ({}) },
 });
 
-const t = ru;
+const t = texts;
 const transport = createHttpTransport({ apiBase: props.config.apiBase || '/api' });
 const operatorHref = props.config.operatorHref || t.operator.href;
 
@@ -26,6 +26,7 @@ const topOffset = ref(0);
 
 const bodyEl = ref(null);
 const pageEl = ref(null);
+const launcherEl = ref(null);
 const launcherMascot = ref(null);
 const idleMascot = ref(null);
 const thinkMascot = ref(null);
@@ -40,10 +41,11 @@ let pageLocked = false;
 let savedHtmlOverflow = '';
 let savedBodyOverflow = '';
 
-const reduced =
-  typeof window !== 'undefined' && window.matchMedia
-    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    : false;
+const motionQuery =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
+const reduced = ref(motionQuery ? motionQuery.matches : false);
 
 const busy = computed(() => typing.value || phase.value === 'init');
 const statusText = computed(() => {
@@ -58,15 +60,15 @@ const nextId = () => `m${++seq}`;
 const LOTTIE = {
   renderer: 'svg',
   loop: true,
-  autoplay: !reduced,
+  autoplay: !reduced.value,
   rendererSettings: { preserveAspectRatio: 'xMidYMid slice' },
 };
 
-function makeAnim(el, data, autoplay = !reduced) {
+function makeAnim(el, data, autoplay = !reduced.value) {
   if (!el) return null;
   try {
     const anim = lottie.loadAnimation({ ...LOTTIE, container: el, autoplay, animationData: data });
-    if (reduced || !autoplay) anim.goToAndStop(0, true);
+    if (reduced.value || !autoplay) anim.goToAndStop(0, true);
     return anim;
   } catch {
     return null;
@@ -76,10 +78,10 @@ function makeAnim(el, data, autoplay = !reduced) {
 watch(typing, (value) => {
   if (value) {
     idleAnim?.pause();
-    if (!reduced) thinkAnim?.play();
+    if (!reduced.value) thinkAnim?.play();
   } else {
     thinkAnim?.pause();
-    if (!reduced && open.value) idleAnim?.play();
+    if (!reduced.value && open.value) idleAnim?.play();
   }
 });
 
@@ -127,33 +129,34 @@ async function connect() {
   }
 }
 
-async function send(text) {
-  if (!text || busy.value) return;
+async function send(text, { resend = false } = {}) {
+  const value = String(text || '').trim();
+  if (!value || busy.value) return;
   error.value = null;
-  pushMessage('user', text);
-  lastSent = text;
+  if (!resend) {
+    pushMessage('user', value);
+    lastSent = value;
+  }
   typing.value = true;
 
   try {
-    const reply = await transport.send(text);
+    const reply = await transport.send(value);
     typing.value = false;
     if (reply.text) pushMessage('bot', reply.text, { fromServer: true });
     else pushMessage('bot', t.emptyReply, { system: true });
   } catch (cause) {
     typing.value = false;
-    // потерянная сессия: один раз переоформляем и повторяем
     if (cause?.kind === 'session') {
+      // Сессию обновляем, но отправку не повторяем сами: middleware никогда не ретраит
+      // `sendMessage`, а дубль POST без идентификатора хода (D4) создал бы второе сообщение.
       try {
         await transport.whoami();
-        const reply = await transport.send(text);
-        if (reply.text) pushMessage('bot', reply.text, { fromServer: true });
-        else pushMessage('bot', t.emptyReply, { system: true });
         phase.value = 'ready';
-        return;
-      } catch (again) {
-        fail(again?.kind || 'session');
-        return;
+      } catch {
+        phase.value = 'error';
       }
+      fail('session');
+      return;
     }
     fail(cause?.kind || 'unavailable');
   }
@@ -172,7 +175,8 @@ function retry() {
     return;
   }
   error.value = null;
-  send(lastSent);
+  // повтор не добавляет второй пузырь пользователя
+  send(lastSent, { resend: true });
 }
 
 function rate(message, rating) {
@@ -235,11 +239,12 @@ function openChat() {
 function closeChat() {
   open.value = false;
   unlockPage();
+  nextTick(() => launcherEl.value?.focus());
   idleAnim?.destroy();
   idleAnim = null;
   thinkAnim?.destroy();
   thinkAnim = null;
-  if (!reduced) launcherAnim?.play();
+  if (!reduced.value) launcherAnim?.play();
 }
 
 function restart() {
@@ -251,7 +256,30 @@ function restart() {
 }
 
 function onKeydown(event) {
-  if (event.key === 'Escape' && open.value) closeChat();
+  if (!open.value) return;
+
+  if (event.key === 'Escape') {
+    closeChat();
+    return;
+  }
+
+  // ловушка фокуса: Tab не уходит на страницу под диалогом
+  if (event.key !== 'Tab' || !pageEl.value) return;
+  const items = Array.from(
+    pageEl.value.querySelectorAll(
+      'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((el) => el.getClientRects().length > 0);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === pageEl.value)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 function onVisibility() {
@@ -259,26 +287,44 @@ function onVisibility() {
     launcherAnim?.pause();
     idleAnim?.pause();
     thinkAnim?.pause();
-  } else if (!reduced) {
+  } else if (!reduced.value) {
     if (!open.value) launcherAnim?.play();
     else if (typing.value) thinkAnim?.play();
     else idleAnim?.play();
   }
 }
 
+function onResize() {
+  if (open.value) topOffset.value = measureSiteHeader();
+}
+
+function onMotionChange(event) {
+  reduced.value = event.matches;
+  if (reduced.value) {
+    launcherAnim?.pause();
+    idleAnim?.pause();
+    thinkAnim?.pause();
+    return;
+  }
+  if (!open.value) launcherAnim?.play();
+  else if (typing.value) thinkAnim?.play();
+  else idleAnim?.play();
+}
+
 onMounted(() => {
   launcherAnim = makeAnim(launcherMascot.value, quietData);
   window.addEventListener('keydown', onKeydown);
-  window.addEventListener('resize', () => {
-    if (open.value) topOffset.value = measureSiteHeader();
-  });
+  window.addEventListener('resize', onResize);
   document.addEventListener('visibilitychange', onVisibility);
+  motionQuery?.addEventListener?.('change', onMotionChange);
 });
 
 onBeforeUnmount(() => {
   unlockPage();
   window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('resize', onResize);
   document.removeEventListener('visibilitychange', onVisibility);
+  motionQuery?.removeEventListener?.('change', onMotionChange);
   launcherAnim?.destroy();
   idleAnim?.destroy();
   thinkAnim?.destroy();
@@ -385,6 +431,7 @@ onBeforeUnmount(() => {
     <Transition name="sa-launch">
       <button
         v-show="!open"
+        ref="launcherEl"
         class="sa-launch"
         type="button"
         :aria-expanded="open"
