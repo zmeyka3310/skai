@@ -7,6 +7,7 @@ node_modules/
 .env
 .env.*
 .DS_Store
+deploy/.watchtower-docker/
 
 # per-task working copies, if the chosen process creates them inside the repo
 worktrees/

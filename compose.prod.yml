@@ -1,0 +1,32 @@
+# Apply after compose.yml with Docker Compose v2.
+name: skai
+
+services:
+  middleware:
+    build: !reset null
+    image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-middleware:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
+    restart: unless-stopped
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: skai
+  dsh:
+    build: !reset null
+    image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-dsh:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
+    restart: unless-stopped
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: skai
+  watchtower:
+    profiles: [autoupdate]
+    image: docker.io/nickfedor/watchtower:1.24.2
+    restart: unless-stopped
+    command: [--label-enable, --scope, skai, --interval, "300"]
+    labels:
+      com.centurylinklabs.watchtower.scope: skai
+      com.centurylinklabs.watchtower.enable: "false"
+      traefik.enable: "false"
+    environment:
+      DOCKER_CONFIG: /config
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./deploy/.watchtower-docker:/config:ro
