@@ -71,6 +71,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             decider = load_decider(self.server.model_dir, self.server.device, self.server.mode)
+            # Middleware posts the hosted-Decisions shape ({model, state, questions}); the model
+            # name is irrelevant here because this server already runs exactly that checkpoint.
+            if isinstance(request, dict):
+                request.pop("model", None)
             if self.path.endswith("/batch"):
                 response = decider.decide(request if isinstance(request, list) else [request])
             else:

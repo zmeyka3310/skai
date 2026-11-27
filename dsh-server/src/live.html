@@ -40,14 +40,15 @@
 <body>
 <header>
   <b>SkyNet · DSH live</b>
-  <span>один DSH-runtime и один decider; режим выбирается вручную, как это делает middleware</span>
+  <span>один DSH-runtime и один decider; MIDDLEWARE гонит ход через реальный классификатор middleware</span>
 </header>
 <main>
   <section id="chat">
     <div id="log"></div>
     <form id="form">
       <select id="category" title="DshCategory">
-        <option value="AUTO">AUTO — как middleware</option>
+        <option value="MIDDLEWARE">MIDDLEWARE — классификатор middleware</option>
+        <option value="AUTO">AUTO — локальный классификатор</option>
         <option value="SALES">SALES</option>
         <option value="TECH_SUPPORT">TECH_SUPPORT</option>
         <option value="BILLING">BILLING</option>
@@ -113,7 +114,8 @@ function renderDecision(d) {
     .map(([name, p]) => `<div class="intent">${name} <b>${pct(p)}%</b><div class="bar"><i style="width:${pct(p)}%"></i></div></div>`)
     .join("");
   decision.innerHTML = `
-    <div class="kv"><span>категория</span><b>${d.category}</b></div>
+    <div class="kv"><span>категория</span><b>${d.category ?? "—"}</b></div>
+    <div class="kv"><span>источник</span><b>${d.source ?? "live"}</b></div>
     <div class="kv"><span>решение</span><b class="pill ${d.kind === "agent" ? "agent" : "canned"}">${d.kind}</b></div>
     <div class="kv"><span>нужен агент (noul)</span><b>${pct(d.needsAgent)}%</b></div>
     <div class="kv"><span>intent</span><b>${d.intent}</b></div>
@@ -134,14 +136,15 @@ form.addEventListener("submit", async (event) => {
   send.disabled = true;
   const started = Date.now();
   try {
-    const response = await fetch("/v1/live/message", {
+    const url = category === "MIDDLEWARE" ? "/v1/live/middleware" : "/v1/live/message";
+    const response = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ uid, category, text }),
+      body: JSON.stringify(category === "MIDDLEWARE" ? { uid, text } : { uid, category, text }),
     });
     const body = await response.json();
     if (response.status === 403) add("Отклонено до модели (ABUSE).", "bot", `${Date.now() - started} мс`);
-    else add(body.text, "bot", `${body.kind ?? ""} · ${Date.now() - started} мс`);
+    else add(body.text, "bot", `${body.kind ?? ""}${body.source ? " · " + body.source : ""} · ${Date.now() - started} мс`);
     renderDecision({ ...body, category });
   } catch (error) {
     add("Ошибка: " + error.message, "bot");

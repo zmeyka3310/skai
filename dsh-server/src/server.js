@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { Decider } from "./decider.js";
 import { DshRuntime } from "./dsh.js";
 import { billing, listTariffs, lookupAddress, routerVerdict } from "./synth.js";
-import { CATEGORY, decodeDshMessage, encodeDshHistory, encodeIngressMessage } from "./wire.js";
+import { CATEGORY, decodeDshMessage, decodeIngressMessage, encodeDshHistory, encodeIngressMessage } from "./wire.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -36,6 +36,10 @@ const ASK_ADDRESS = "Подскажите адрес: улица, дом и кв
 const decider = new Decider();
 const runtime = new DshRuntime({ dshHome: DSH_HOME, cwd: AGENT_CWD });
 const sessions = new Map(); // uid -> { history: IngressMessage[], closed: boolean }
+const lastTurns = new Map(); // uid -> what the last turn decided (for the live console)
+let lastInbound = null; // the last turn that arrived through the middleware path
+const middlewareCookies = new Map(); // live uid -> token cookie set by the middleware
+const MIDDLEWARE_BASE = (process.env.MIDDLEWARE_BASE ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 
 const byUid = (uid) => {
   const key = String(uid);
@@ -148,6 +152,16 @@ async function handleMessage({ uid, category, text, image, media }) {
   const result = await answer({ category, text, image, uid });
   const reply = result.text || "Не смог сформулировать ответ. Попробуйте ещё раз или позовите оператора.";
   session.history.push({ text: reply, client: false });
+  lastTurns.set(String(uid), {
+    category,
+    kind: result.kind,
+    intent: result.intent,
+    mode: result.mode,
+    deciderMs: result.deciderMs,
+    agentMs: result.agentMs,
+    needsAgent: result.needsAgent,
+    probabilities: result.probabilities,
+  });
   return { status: 200, body: { category, ...result, text: reply } };
 }
 
@@ -189,6 +203,47 @@ const server = createServer(async (request, response) => {
       const page = await readFile(join(HERE, "live.html"));
       response.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-length": page.length });
       return response.end(page);
+    }
+    // End-to-end path for the console: the browser -> this proxy -> the real middleware,
+    // which runs its own classifier and forwards the protobuf DshMessage back here.
+    if (request.method === "POST" && url.pathname === "/v1/live/middleware") {
+      const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
+      const uid = String(payload.uid ?? "live-mw");
+      const text = String(payload.text ?? "");
+      try {
+        let cookie = middlewareCookies.get(uid);
+        if (!cookie) {
+          const whoami = await fetch(`${MIDDLEWARE_BASE}/whoami`, { redirect: "error" });
+          cookie = (whoami.headers.getSetCookie?.() ?? []).map((value) => value.split(";")[0]).join("; ");
+          if (!cookie) return json(response, 502, { kind: "error", error: "middleware_no_cookie" });
+          middlewareCookies.set(uid, cookie);
+        }
+        const startedAt = Date.now();
+        const sent = await fetch(`${MIDDLEWARE_BASE}/sendMessage`, {
+          method: "POST",
+          headers: { "content-type": "application/x-protobuf", accept: "application/x-protobuf", cookie },
+          body: encodeIngressMessage({ text, client: true }),
+          redirect: "error",
+        });
+        const bytes = Buffer.from(await sent.arrayBuffer());
+        if (sent.status === 422) {
+          return json(response, 200, { kind: "rejected", text: "Отклонено классификатором middleware (ABUSE).", source: "middleware" });
+        }
+        if (!sent.ok) {
+          return json(response, 200, { kind: "error", text: `middleware ${sent.status}`, source: "middleware" });
+        }
+        const reply = decodeIngressMessage(bytes);
+        const last = lastInbound && Date.now() - lastInbound.at < 20_000 ? lastInbound : {};
+        return json(response, 200, {
+          ...last,
+          kind: last.kind ?? "agent",
+          text: reply.text,
+          source: "middleware",
+          totalMs: Date.now() - startedAt,
+        });
+      } catch (error) {
+        return json(response, 200, { kind: "error", text: `middleware: ${error.message}`, source: "middleware" });
+      }
     }
     if (request.method === "POST" && url.pathname === "/v1/live/message") {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
@@ -261,6 +316,12 @@ const server = createServer(async (request, response) => {
         response.writeHead(result.status).end();
         return;
       }
+      lastInbound = {
+        at: Date.now(),
+        uid: String(dshMessage.uid),
+        category: CATEGORY[dshMessage.category],
+        ...(lastTurns.get(String(dshMessage.uid)) ?? {}),
+      };
       return protobuf(response, 200, encodeIngressMessage({ text: result.body.text, client: false }));
     }
     response.writeHead(404).end();

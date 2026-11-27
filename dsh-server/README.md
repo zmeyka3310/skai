@@ -51,6 +51,31 @@ Middleware релеит ответ клиенту как есть (см. `middle
 Общение с DSH — по SDK-протоколу: `initialize` → `session/query`, ответ собирается из
 событий `assistant/message`, завершение — `turn/end`.
 
+## Сквозной путь через middleware
+
+В консоли режим `MIDDLEWARE` гонит ход по-настоящему: браузер → прокси `/v1/live/middleware` →
+middleware (`whoami` + `sendMessage`, протобаф) → этот сервис → агент. Категорию выбирает
+классификатор middleware, и она же показывается в панели «Решение».
+
+Локально классификатор middleware можно направить на наш decider вместо OpenRouter
+(middleware берёт URL из `OPENROUTER_DECISIONS_URL`, ключ при этом не нужен, но должен быть
+непустым):
+
+```sh
+# middleware/.output после `npm run build` в middleware/
+PORT=3000 HOST=127.0.0.1 \
+DSH_BASE_URL=http://127.0.0.1:8099 \
+OPENROUTER_API_KEY=dummy \
+OPENROUTER_DECISIONS_URL=http://127.0.0.1:8080/v1/decisions \
+MIDDLEWARE_COOKIE_SECURE=false \
+MIDDLEWARE_SESSION_DIR=$PWD/var/mw-sessions \
+node middleware/.output/server/index.mjs
+```
+
+Проверено: «сменить тариф на гигабит» → middleware выбирает `SALES`, агент просит адрес;
+«почему списали больше» → `BILLING` (intent `charges`); «расскажи анекдот» → 422 и
+«Отклонено классификатором middleware».
+
 ## Классификация и тарифы
 
 Категорию выбирает middleware тем же вопросом, что записан в `entities.proto`. Живая консоль
