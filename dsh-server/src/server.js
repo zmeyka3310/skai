@@ -855,7 +855,7 @@ const server = createServer(async (request, response) => {
         || (media.subarray(0, 4).toString("ascii") === "RIFF" && media.subarray(8, 12).toString("ascii") === "WEBP" && "image/webp")
         || (media.subarray(0, 3).toString("ascii") === "GIF" && "image/gif")
         : null;
-      if (media && (!text || !imageKind || media.length > 900 * 1024)) return response.writeHead(400).end();
+      if (media && (!imageKind || media.length > 900 * 1024)) return response.writeHead(400).end();
       if (media && category === "VOICE") return response.writeHead(409).end();
       // middleware marks a call with `x-skai-channel: voice`; categories stay in the message,
       // so the header is what actually routes the turn to the voice flow.

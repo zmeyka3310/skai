@@ -176,7 +176,14 @@ export class DshRuntime {
     await this.start();
     const child = this.child;
     const contentBlocks = [];
-    if (imageBase64) contentBlocks.push({ type: "image", data: imageBase64, mimeType: "image/jpeg" });
+    if (imageBase64) {
+      const head = Buffer.from(imageBase64, "base64").subarray(0, 12);
+      const mimeType = head[0] === 0xff && head[1] === 0xd8 ? "image/jpeg"
+        : head[0] === 0x89 && head[1] === 0x50 ? "image/png"
+        : head.subarray(0, 4).toString("ascii") === "RIFF" ? "image/webp"
+        : "image/gif";
+      contentBlocks.push({ type: "image", data: imageBase64, mimeType });
+    }
     contentBlocks.push({ type: "text", text });
     const key = String(sessionId);
     let waiter;
