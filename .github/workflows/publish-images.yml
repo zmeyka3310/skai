@@ -34,10 +34,11 @@ jobs:
           cache: npm
           cache-dependency-path: |
             admin/package-lock.json
+            client/package-lock.json
             voice/demo/package-lock.json
       - run: npm ci && npm test && npm run build && npm run test:smoke
         working-directory: admin
-      - run: npm test
+      - run: npm ci && npm test
         working-directory: client
       - name: Test voice demo and speech service
         run: npm ci --prefix voice/demo && node --test voice/test/*.test.mjs
