@@ -151,11 +151,11 @@ async function checkPageAndLauncher(label) {
 /** Отправка сообщения из строки ввода. */
 async function sendMessage(text) {
   await evalJs(`(() => {
-    const input = document.querySelector('.sa-input input');
+    const input = document.querySelector('.sa-composer input:not([type="file"]):not([type="checkbox"])');
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     setter.call(input, ${JSON.stringify(text)});
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    const form = document.querySelector('.sa-input');
+    const form = document.querySelector('.sa-composer') || document.querySelector('form.sa-input');
     form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   })()`);
 }
@@ -237,6 +237,65 @@ const reopened = await evalJs(`(() => ({
   bubbles: document.querySelectorAll('.sa-bubble').length,
 }))()`);
 check('live: окно открывается повторно, история на месте', reopened.dialog && reopened.bubbles >= 3, `${reopened.bubbles} пузырей`);
+
+// ── 2b. Фото: прикрепление, согласие и доставка до DSH ──────────
+const photoUi = await evalJs(`(() => ({
+  attach: !!document.querySelector('.sa-input__clip'),
+  fileInput: !!document.querySelector('input[type=file][accept^="image/jpeg"]'),
+}))()`);
+check('live: прикрепление фото доступно (whoami разрешает фото)', photoUi.attach && photoUi.fileInput, JSON.stringify(photoUi));
+
+const photoSetup = await evalJs(`(async () => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 320; canvas.height = 240;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#2e7d32'; ctx.fillRect(0, 0, 320, 240);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 26px sans-serif';
+  ctx.fillText('SKAI PHOTO', 40, 130);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+  const file = new File([blob], 'router.jpg', { type: 'image/jpeg' });
+  const input = document.querySelector('input[type=file][accept^="image/jpeg"]');
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  input.files = dt.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  return { size: file.size };
+})()`);
+await sleep(1400);
+
+const photoDraft = await evalJs(`(() => ({
+  preview: !!document.querySelector('.sa-photo-draft img'),
+  consent: !!document.querySelector('.sa-photo-consent input'),
+  sendDisabled: document.querySelector('.sa-input__send')?.disabled ?? null,
+}))()`);
+check('live: фото в предпросмотре, есть согласие', photoDraft.preview && photoDraft.consent, `${JSON.stringify(photoDraft)}, файл ${photoSetup.size} байт`);
+check('live: без согласия отправка заблокирована', photoDraft.sendDisabled === true, String(photoDraft.sendDisabled));
+
+// подпись вводим до согласия: ввод сбрасывает чекбокс
+await evalJs(`(() => {
+  const input = document.querySelector('.sa-composer input:not([type="file"]):not([type="checkbox"])');
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  setter.call(input, 'Модель роутера на наклейке');
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+})()`);
+await sleep(200);
+await evalJs(`document.querySelector('.sa-photo-consent input').click()`);
+await sleep(250);
+await evalJs(`document.querySelector('.sa-composer').requestSubmit()`);
+await sleep(3200);
+
+const delivered = await evalJs(`fetch('/__debug/last', { cache: 'no-store' }).then((r) => r.json())`);
+check(
+  'live: фото доехало до DSH (JPEG-байты с текстом)',
+  delivered?.last?.jpeg === true && delivered.last.mediaBytes > 1000 && /Модель роутера/.test(delivered.last.text || ''),
+  JSON.stringify({ bytes: delivered?.last?.mediaBytes, jpeg: delivered?.last?.jpeg, text: delivered?.last?.text }),
+);
+
+const photoRow = await evalJs(`(() => ({
+  photos: document.querySelectorAll('.sa-row--user .sa-photo img').length,
+  caption: (document.querySelector('.sa-row--user .sa-photo figcaption') || {}).textContent || '',
+}))()`);
+check('live: фото показано в ленте с подписью', photoRow.photos === 1 && /Модель роутера/.test(photoRow.caption), JSON.stringify(photoRow));
 
 // ── 3. /new: окно очищается, токен удаляется, whoami выдаёт новый ──
 const historyBefore = await evalJs(`fetch('/api/history', { credentials: 'include' }).then((r) => r.arrayBuffer()).then((b) => b.byteLength)`);

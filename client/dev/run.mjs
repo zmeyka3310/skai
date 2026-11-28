@@ -140,7 +140,7 @@ function dshAnswer(text) {
 
 async function startUpstream() {
   // история хранится по uid: новая сессия (команда /new) начинает диалог с чистого листа
-  const state = { history: new Map() };
+  const state = { history: new Map(), last: null };
   const historyFor = (uid) => state.history.get(uid || 'default') ?? [];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -162,6 +162,12 @@ async function startUpstream() {
       } catch {
         /* пустой текст — ответим общим текстом */
       }
+      state.last = {
+        text: message.text,
+        mediaBytes: message.media?.length ?? 0,
+        jpeg: !!message.media && message.media[0] === 0xff && message.media[1] === 0xd8 && message.media[2] === 0xff,
+        uid,
+      };
       // небольшая пауза, чтобы в демо был виден индикатор «думаю»
       await new Promise((done) => setTimeout(done, 350));
       const history = state.history.get(uid) ?? [];
@@ -171,6 +177,10 @@ async function startUpstream() {
       history.push({ text: answer, client: false });
       const { status, headers, body: out } = reply(answer);
       res.writeHead(status, headers).end(out);
+      return;
+    }
+    if (url.pathname === '/__debug/last') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ last: state.last }));
       return;
     }
     if (url.pathname === '/api/alpha/decisions') {
@@ -187,9 +197,19 @@ async function startUpstream() {
   return { server, url: `http://127.0.0.1:${server.address().port}`, state };
 }
 
-async function startStatic(middlewarePort) {
+async function startStatic(middlewarePort, upstreamPort) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
+
+    if (url.pathname === '/__debug/last') {
+      const probe = request({ host: '127.0.0.1', port: upstreamPort, path: '/__debug/last', method: 'GET' }, (answer) => {
+        res.writeHead(answer.statusCode, answer.headers);
+        answer.pipe(res);
+      });
+      probe.on('error', () => res.writeHead(502).end());
+      probe.end();
+      return;
+    }
 
     if (url.pathname.startsWith('/api/')) {
       const target = url.pathname.slice(4) + url.search;
@@ -263,6 +283,7 @@ async function main() {
       DSH_SEND_TIMEOUT_MS: '15000',
       OPENROUTER_API_KEY: 'dev-key',
       OPENROUTER_DECISIONS_URL: `${upstream.url}/api/alpha/decisions`,
+      SKAI_LIVE_CHAT_PHOTOS: '1',
     },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
@@ -291,7 +312,7 @@ async function main() {
     await new Promise((done) => setTimeout(done, 100));
   }
 
-  const site = await startStatic(middlewarePort);
+  const site = await startStatic(middlewarePort, Number(new URL(upstream.url).port));
   console.log(`\nSKAI demo: ${site.url}\n  middleware : http://127.0.0.1:${middlewarePort}\n  mock Dsh   : ${upstream.url}\n  сессии     : ${sessionDir}\n  остановить : Ctrl+C\n`);
 }
 
