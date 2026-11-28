@@ -1,6 +1,6 @@
 # T-004 — Production voice routes
 
-- Status: `review` (independent review passed; awaiting external review)
+- Status: approved for merge (independent and external review passed)
 - Owner: current OpenCode implementation session
 - Lease: for this implementation and independent review; hand off for external review
 - Branch/worktree: `task/t-004-voice-production` / `skai-voice-production`
