@@ -7,7 +7,8 @@
  *
  * Пишет data/coverage.json (рядом с каталогом scripts) и печатает сводку.
  * Без внешних зависимостей, детерминированный PRNG: один seed — один и тот же
- * файл. Все адреса и дома вымышлены, данные не описывают реальное покрытие.
+ * файл. Названия улиц — реальные улицы Санкт-Петербурга, номера домов и
+ * распределение покрытия синтетические; данные не описывают реальное покрытие.
  */
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -23,14 +24,44 @@ const CITY = "Санкт-Петербург";
 const STATUSES = ["connected", "in_progress", "none"];
 const TECHNOLOGIES = ["fiber", "twisted"];
 
-/** Профили распределения статусов и технологий по кольцу. */
-const RING_PROFILE = {
-  center: { connected: 0.65, in_progress: 0.1, none: 0.25, twisted: 0.36 },
-  middle: { connected: 0.47, in_progress: 0.23, none: 0.3, twisted: 0.12 },
-  outer: { connected: 0.31, in_progress: 0.13, none: 0.56, twisted: 0.28 },
+/**
+ * Профили по географическим секторам:
+ * север — оптика, запад — витая пара, восток — идёт подключение,
+ * юг — подключения почти нет, центр — смешанный старый фонд.
+ * ring описывает только удалённость и в распределении статусов не участвует.
+ */
+const SECTOR_PROFILE = {
+  center: { connected: 0.6, in_progress: 0.15, none: 0.25, twisted: 0.45 },
+  north: { connected: 0.76, in_progress: 0.14, none: 0.1, twisted: 0 },
+  west: { connected: 0.65, in_progress: 0.1, none: 0.25, twisted: 1 },
+  east: { connected: 0.27, in_progress: 0.52, none: 0.21, twisted: 0 },
+  south: { connected: 0.12, in_progress: 0.13, none: 0.75, twisted: 0.5 },
 };
 
-/** Дома по кольцу: 8–10 на квартал, но не меньше 25 на район. */
+const SECTOR_ORDER = ["north", "west", "east", "south", "center"];
+const SECTOR_LABELS = {
+  north: "север",
+  west: "запад",
+  east: "восток",
+  south: "юг",
+  center: "центр",
+};
+
+/** Привязка районов к сторонам света: север, запад, восток, юг, центр. */
+const SECTOR_BY_ID = {
+  primorsky: "north",
+  vyborgsky: "north",
+  vasileostrovsky: "west",
+  krasnoselsky: "west",
+  nevsky: "east",
+  moskovsky: "south",
+  kolpinsky: "south",
+  central: "center",
+  admiralteysky: "center",
+  petrogradsky: "center",
+};
+
+/** Дома в кварталах: 8–10 на квартал, но не меньше 25 на район. */
 const QUARTERS_PER_DISTRICT = 3;
 const MIN_HOUSES_PER_DISTRICT = 25;
 const QUARTER_MIN_HOUSES = 8;
@@ -40,7 +71,8 @@ const PROMO_CODE = "start-200";
 
 /**
  * Районы и кварталы. distance_km — условное расстояние от центра, монотонно
- * растёт от 1.5 до 18 км. Улицы правдоподобны для города, дома вымышлены.
+ * растёт от 1.5 до 18 км. Улицы — реальные улицы Санкт-Петербурга, дома
+ * (номера и распределение покрытия) вымышлены.
  */
 const DISTRICTS = [
   {
@@ -122,7 +154,7 @@ const DISTRICTS = [
     quarters: [
       {
         name: "Квартал у Московских ворот",
-        streets: ["Московский проспект", "Загородный проспект"],
+        streets: ["Московский проспект", "Киевская улица"],
       },
       {
         name: "Квартал на Кузнецовской",
@@ -130,7 +162,7 @@ const DISTRICTS = [
       },
       {
         name: "Квартал у Парка Победы",
-        streets: ["Витебский проспект", "проспект Космонавтов"],
+        streets: ["Бассейная улица", "Витебский проспект"],
       },
     ],
   },
@@ -142,7 +174,7 @@ const DISTRICTS = [
     quarters: [
       {
         name: "Квартал у Александра Невского",
-        streets: ["проспект Обуховской Обороны", "Ивановская улица"],
+        streets: ["проспект Обуховской Обороны", "улица Седова"],
       },
       {
         name: "Квартал у Володарского моста",
@@ -253,31 +285,32 @@ function createRng(seed) {
   };
 }
 
-function pickStatus(ring, rng) {
-  const profile = RING_PROFILE[ring];
-  const roll = rng.next();
-  if (roll < profile.connected) return "connected";
-  if (roll < profile.connected + profile.in_progress) return "in_progress";
-  return "none";
+function shuffle(items, rng) {
+  for (let i = items.length - 1; i > 0; i -= 1) {
+    const j = rng.int(i + 1);
+    [items[i], items[j]] = [items[j], items[i]];
+  }
+  return items;
 }
 
-/** Гарантирует по одному дому каждого статуса в районе, заменяя дубли. */
-function ensureAllStatuses(statuses, rng) {
-  for (const wanted of STATUSES) {
-    if (statuses.includes(wanted)) continue;
-    const counts = new Map();
-    for (const status of statuses) counts.set(status, (counts.get(status) ?? 0) + 1);
-    const donors = [...counts.entries()]
-      .filter(([, count]) => count > 1)
-      .map(([status]) => status);
-    assert.ok(donors.length > 0, "не хватает домов, чтобы выставить все статусы");
-    const donor = rng.pick(donors);
-    const indexes = statuses
-      .map((status, index) => (status === donor ? index : -1))
-      .filter((index) => index >= 0);
-    statuses[rng.pick(indexes)] = wanted;
-  }
-  return statuses;
+/**
+ * Набор статусов района по профилю сектора. Пропорции задаются явно, затем
+ * перемешиваются, поэтому направление сохраняется при любом seed, а каждый
+ * статус гарантированно встречается хотя бы один раз.
+ */
+function makeStatusBag(sector, total, rng) {
+  const profile = SECTOR_PROFILE[sector];
+  const connected = Math.max(1, Math.round(total * profile.connected));
+  const inProgress = Math.max(1, Math.round(total * profile.in_progress));
+  const none = total - connected - inProgress;
+  assert.ok(none >= 1, `${sector}: слишком мало домов для профиля`);
+  const bag = [
+    ...Array(connected).fill("connected"),
+    ...Array(inProgress).fill("in_progress"),
+    ...Array(none).fill("none"),
+  ];
+  assert.equal(bag.length, total);
+  return shuffle(bag, rng);
 }
 
 /** Размеры кварталов 8–10, суммарно не меньше 25 домов на район. */
@@ -308,7 +341,7 @@ function pickEta(rng) {
   return date.toISOString().slice(0, 10);
 }
 
-/** Уникальный в пределах города вымышленный адрес. */
+/** Уникальный в пределах города адрес: реальная улица, синтетический номер. */
 function drawAddress(streets, usedAddresses, rng) {
   for (let attempt = 0; attempt < 1000; attempt += 1) {
     const street = rng.pick(streets);
@@ -322,10 +355,10 @@ function drawAddress(streets, usedAddresses, rng) {
   throw new Error("не удалось подобрать уникальный адрес");
 }
 
-function makeHouse(status, address, ring, rng) {
+function makeHouse(status, address, sector, rng) {
   const base = { street: address.street, house: address.house, status };
   if (status === "connected") {
-    const twisted = rng.next() < RING_PROFILE[ring].twisted;
+    const twisted = rng.next() < SECTOR_PROFILE[sector].twisted;
     return {
       ...base,
       technology: twisted ? "twisted" : "fiber",
@@ -350,19 +383,17 @@ function buildCoverage(seed) {
   const rng = createRng(seed);
   const usedAddresses = new Set();
   const districts = DISTRICTS.map((district) => {
+    const sector = SECTOR_BY_ID[district.id];
     const sizes = makeQuarterSizes(rng);
     const totalHouses = sizes.reduce((sum, size) => sum + size, 0);
-    const statuses = ensureAllStatuses(
-      Array.from({ length: totalHouses }, () => pickStatus(district.ring, rng)),
-      rng,
-    );
+    const statuses = makeStatusBag(sector, totalHouses, rng);
 
     let houseIndex = 0;
     const quarters = district.quarters.map((quarter, quarterIndex) => {
       const houses = [];
       for (let i = 0; i < sizes[quarterIndex]; i += 1) {
         const address = drawAddress(quarter.streets, usedAddresses, rng);
-        houses.push(makeHouse(statuses[houseIndex], address, district.ring, rng));
+        houses.push(makeHouse(statuses[houseIndex], address, sector, rng));
         houseIndex += 1;
       }
       return {
@@ -456,6 +487,46 @@ function validateCoverage(data) {
     for (const status of STATUSES) {
       assert.ok(districtStatuses.has(status), `${district.id}: нет статуса ${status}`);
     }
+
+    const sector = SECTOR_BY_ID[district.id];
+    assert.ok(sector, `${district.id}: не задан сектор`);
+    const districtHouses = district.quarters.flatMap((quarter) => quarter.houses);
+    const countStatus = (status) =>
+      districtHouses.filter((house) => house.status === status).length;
+    const connectedCount = countStatus("connected");
+    const inProgressCount = countStatus("in_progress");
+    const noneCount = countStatus("none");
+    const connectedTwisted = districtHouses.filter(
+      (house) => house.status === "connected" && house.technology === "twisted",
+    ).length;
+
+    if (sector === "north") {
+      assert.ok(
+        connectedCount / districtHouses.length >= 0.6,
+        `${district.id}: на севере должно быть много connected`,
+      );
+      assert.equal(connectedTwisted, 0, `${district.id}: на севере только оптика`);
+    } else if (sector === "west") {
+      assert.ok(
+        connectedCount / districtHouses.length >= 0.5,
+        `${district.id}: на западе должно быть много connected`,
+      );
+      assert.equal(
+        connectedTwisted,
+        connectedCount,
+        `${district.id}: на западе только витая пара`,
+      );
+    } else if (sector === "east") {
+      assert.ok(
+        inProgressCount > connectedCount && inProgressCount / districtHouses.length >= 0.4,
+        `${district.id}: на востоке должно доминировать in_progress`,
+      );
+    } else if (sector === "south") {
+      assert.ok(
+        noneCount / districtHouses.length >= 0.6,
+        `${district.id}: на юге должно быть много none`,
+      );
+    }
   }
 
   assert.ok(housesTotal >= 250 && housesTotal <= 300, `домов ${housesTotal}, нужно 250–300`);
@@ -468,13 +539,25 @@ function summarize(data) {
   const quarters = data.districts.reduce((sum, district) => sum + district.quarters.length, 0);
   const byStatus = Object.fromEntries(STATUSES.map((status) => [status, 0]));
   const byTechnology = { fiber: 0, twisted: 0, none: 0 };
+  const bySector = Object.fromEntries(
+    SECTOR_ORDER.map((sector) => [
+      sector,
+      { districts: 0, houses: 0, connected: 0, in_progress: 0, none: 0 },
+    ]),
+  );
   let promo = 0;
-  for (const house of houses) {
-    byStatus[house.status] += 1;
-    byTechnology[house.technology ?? "none"] += 1;
-    if (house.promo) promo += 1;
+  for (const district of data.districts) {
+    const sectorStats = bySector[SECTOR_BY_ID[district.id]];
+    sectorStats.districts += 1;
+    for (const house of district.quarters.flatMap((quarter) => quarter.houses)) {
+      byStatus[house.status] += 1;
+      byTechnology[house.technology ?? "none"] += 1;
+      sectorStats.houses += 1;
+      sectorStats[house.status] += 1;
+      if (house.promo) promo += 1;
+    }
   }
-  return { houses: houses.length, quarters, byStatus, byTechnology, promo };
+  return { houses: houses.length, quarters, byStatus, byTechnology, bySector, promo };
 }
 
 function parseArgs(argv) {
@@ -520,6 +603,14 @@ function main() {
     `Технологии: fiber ${summary.byTechnology.fiber}, ` +
       `twisted ${summary.byTechnology.twisted}, без технологии ${summary.byTechnology.none}`,
   );
+  const sectorLine = SECTOR_ORDER.map((sector) => {
+    const stats = summary.bySector[sector];
+    return (
+      `${SECTOR_LABELS[sector]} ${stats.houses}/` +
+      `${stats.connected}/${stats.in_progress}/${stats.none}`
+    );
+  }).join(", ");
+  console.log(`Секторы (дома/connected/in_progress/none): ${sectorLine}`);
   console.log(`Промо ${PROMO_CODE}: ${summary.promo}; seed: ${data.seed}`);
 }
 
