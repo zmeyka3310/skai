@@ -11,3 +11,5 @@ Default-on intermediate revision: changes requested because production inherited
 Capture/view separation revision (`c7b1ddf`): independent subagent approved with no blockers. Confirmed base capture, production default off, separate authenticated viewing, unchanged protobuf relay and staff rules, shared UID/GID, and read-only admin mount. A Bun probe preserved all 20 concurrent appends. External approval is still pending.
 
 Default-view revision (`e2d3db5`): independent review found no functional blockers. The decision-record blocker was addressed by preserving ADR-0017's original viewing decision and adding cross-linked ADR-0018 to supersede it. Admin requirements now clarify the two staff archive opt-ins.
+
+External review verdict: `approve` (user authorized the merge after the ADR follow-up). After integrating the current `main`, the admin and middleware integration tests and production Compose preflight passed.
