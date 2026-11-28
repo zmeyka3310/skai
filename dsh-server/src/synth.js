@@ -175,7 +175,10 @@ export function setOutage(file, { street, house, from, until, scope, services })
   const found = findHouse(street, house);
   if (!found || !(Date.parse(from) < Date.parse(until))) return null;
   const addressKey = found.key;
-  if (outages.some(row => row.address_key === addressKey && row.report_ids && row.until === null)) return null;
+  // Ops replaces its own windows. A window linked to a staff report must keep
+  // its identity/history; reject a conflicting write instead of publishing both.
+  if (outages.some(row => row.address_key === addressKey && row.report_ids && (row.until === null ||
+    (Date.parse(from) < Date.parse(row.until) && Date.parse(row.from) < Date.parse(until))))) return null;
   const outage = {
     id: randomUUID(),
     address_key: addressKey,

@@ -1,4 +1,4 @@
-# INCIDENT-LIFECYCLE · in progress
+# INCIDENT-LIFECYCLE · ready for external review
 
 Owner: OpenCode, branch `incident-lifecycle`, isolated worktree `INCIDENT-LIFECYCLE` based on `a73177a`; claimed through review handoff. Scope: DSH outage store, staff socket, report lookup, analytics, mode prompt; admin incident API, panel, network overview and tests; DSH/deployment docs and task records.
 
