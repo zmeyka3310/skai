@@ -22,6 +22,19 @@ export class DshRuntime {
     this.turnTexts = new Map();
     this.ready = null;
     this.child = null;
+    this.turnTimeoutMs = Number(process.env.SKAI_DSH_TURN_TIMEOUT_MS ?? 45_000);
+    if (!Number.isFinite(this.turnTimeoutMs) || this.turnTimeoutMs < 1) this.turnTimeoutMs = 45_000;
+  }
+
+  #reset(child, error) {
+    if (this.child !== child) return;
+    this.child = null;
+    this.ready = null;
+    for (const waiter of this.waiters.values()) waiter.reject(error);
+    for (const pending of this.pending.values()) pending.reject(error);
+    this.pending.clear();
+    this.waiters.clear();
+    this.turnTexts.clear();
   }
 
   start() {
@@ -38,14 +51,12 @@ export class DshRuntime {
         },
         stdio: ["pipe", "pipe", "pipe"],
       });
-      createInterface({ input: this.child.stdout }).on("line", (line) => this.#onLine(line));
+      const child = this.child;
+      createInterface({ input: child.stdout }).on("line", (line) => { if (this.child === child) this.#onLine(line); });
       this.child.stderr.on("data", (chunk) => process.stderr.write(`[dsh] ${chunk}`));
-      this.child.on("exit", (code) => {
-        const error = new Error(`dsh exited with ${code}`);
-        for (const { reject: fail } of this.pending.values()) fail(error);
-        this.pending.clear();
-        this.ready = null;
-      });
+      child.on("exit", (code) => this.#reset(child, new Error(`dsh exited with ${code}`)));
+      child.on("error", (error) => this.#reset(child, error));
+      child.stdin.on("error", (error) => this.#reset(child, error));
       this.request("initialize", {
         cwd: this.cwd,
         provider: this.provider,
@@ -54,7 +65,11 @@ export class DshRuntime {
         ...(this.openRouterMessages ? { reasoningEffort: "off", maxTokens: 4096 } : {}),
         approvalRequests: false,
         capabilities: { userQuestions: false },
-      }).then(resolve, reject);
+      }, this.turnTimeoutMs).then(resolve, (error) => {
+        this.#reset(child, error);
+        child.kill("SIGKILL");
+        reject(error);
+      });
     });
     return this.ready;
   }
@@ -145,29 +160,43 @@ export class DshRuntime {
           reject(error);
         },
       });
-      this.#write({ jsonrpc: "2.0", id, method, params });
+      try { this.#write({ jsonrpc: "2.0", id, method, params }); }
+      catch (error) { this.pending.get(id)?.reject(error); this.pending.delete(id); }
     });
   }
 
   /** One turn: a trusted mode directive followed by the user's message. */
-  async ask(sessionId, text, mode, imageBase64, category) {
+  async ask(sessionId, text, imageBase64) {
     await this.start();
-    const contentBlocks = [{ type: "text", text: `[SKAI_MODE ${mode}]` }];
-    if (category) contentBlocks.push({ type: "text", text: `[SKAI_CATEGORY ${category}]` });
+    const child = this.child;
+    const contentBlocks = [];
     if (imageBase64) contentBlocks.push({ type: "image", data: imageBase64, mimeType: "image/jpeg" });
     contentBlocks.push({ type: "text", text });
-    const completed = new Promise((resolve) => this.waiters.set(String(sessionId), { resolve }));
-    await this.request("session/query", { sessionId: String(sessionId), contentBlocks });
-    const result = await completed;
-    return { text: result.finalResponse, finishReason: result.finishReason, error: result.error };
+    const key = String(sessionId);
+    let waiter;
+    const completed = new Promise((resolve, reject) => { waiter = { resolve, reject }; this.waiters.set(key, waiter); });
+    const timer = setTimeout(() => {
+      const error = new Error("dsh turn timed out");
+      this.#reset(child, error);
+      child?.kill("SIGKILL");
+    }, this.turnTimeoutMs);
+    try {
+      const [, result] = await Promise.all([this.request("session/query", { sessionId: key, contentBlocks }, this.turnTimeoutMs), completed]);
+      return { text: result.finalResponse, finishReason: result.finishReason, error: result.error };
+    } finally {
+      clearTimeout(timer);
+      if (this.waiters.get(key) === waiter) this.waiters.delete(key);
+      this.turnTexts.delete(key);
+    }
   }
 
   stop() {
+    const child = this.child;
+    this.#reset(child, new Error("dsh runtime stopped"));
     try {
-      this.child?.kill("SIGTERM");
+      child?.kill("SIGTERM");
     } catch {
       // already gone
     }
-    this.ready = null;
   }
 }

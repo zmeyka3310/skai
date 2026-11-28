@@ -1,4 +1,20 @@
 services:
+  frontend:
+    build: ./client
+    networks: [ingress]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${TRAEFIK_NETWORK:-traefik}"
+      traefik.http.routers.skai-frontend.rule: 'Host(`${SKAI_DOMAIN:-skai.example.invalid}`) && (Path(`/`) || Path(`/inject.js`))'
+      traefik.http.routers.skai-frontend.entrypoints: "${TRAEFIK_HTTPS_ENTRYPOINT:-websecure}"
+      traefik.http.routers.skai-frontend.tls: "true"
+      traefik.http.routers.skai-frontend.tls.certresolver: "${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      traefik.http.services.skai-frontend.loadbalancer.server.port: "8080"
+
   middleware:
     # The middleware build reads entities.proto from the repository root.
     build:
@@ -11,8 +27,11 @@ services:
       NITRO_HOST: 0.0.0.0
       NITRO_PORT: "3000"
       MIDDLEWARE_SESSION_DIR: /var/lib/skai/sessions
+      SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-1}"
+      SKAI_DEMO_CONVERSATIONS_DIR: /var/lib/skai/demo-conversations
     volumes:
       - middleware-sessions:/var/lib/skai/sessions
+      - demo-conversations:/var/lib/skai/demo-conversations
     networks:
       - backend
       - ingress
@@ -37,10 +56,57 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: "8099"
+      SKAI_ANALYTICS_DIR: /app/analytics
+      SKAI_OUTAGES_DIR: /app/state
+      SKAI_CONVERSATIONS_DIR: /app/conversations
+      SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-1}"
+      SKAI_DEMO_CONVERSATIONS_DIR: /app/demo-conversations
+    volumes:
+      - dsh-analytics:/app/analytics
+      - dsh-state:/app/state
+      - dsh-conversations:/app/conversations
+      - demo-conversations:/app/demo-conversations
     networks:
       - backend
     labels:
       traefik.enable: "false"
+
+  admin:
+    profiles: [admin]
+    build: ./admin
+    depends_on: [dsh]
+    env_file:
+      - path: ./admin/.env
+        required: false
+        format: raw
+    environment:
+      NUXT_ANALYTICS_DIR: /data/analytics
+      SKAI_CONVERSATIONS_DIR: /data/conversations
+      SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-1}"
+      SKAI_DEMO_CONVERSATIONS_DIR: /data/demo-conversations
+      NUXT_SECURE_COOKIE: "1"
+      SKAI_ADMIN_TRAEFIK: "1"
+    volumes:
+      - dsh-analytics:/data/analytics:ro
+      - dsh-conversations:/data/conversations:ro
+      - demo-conversations:/data/demo-conversations:ro
+    networks: [ingress]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3030/admin/api/health').then(r=>{if(!r.ok) process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 4s
+      retries: 4
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${TRAEFIK_NETWORK:-traefik}"
+      traefik.http.routers.skai-admin.rule: 'Host(`${SKAI_DOMAIN:-skai.example.invalid}`) && (Path(`/admin`) || PathPrefix(`/admin/`))'
+      traefik.http.routers.skai-admin.entrypoints: "${TRAEFIK_HTTPS_ENTRYPOINT:-websecure}"
+      traefik.http.routers.skai-admin.tls: "true"
+      traefik.http.routers.skai-admin.tls.certresolver: "${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      traefik.http.services.skai-admin.loadbalancer.server.port: "3030"
 
 networks:
   # A project-local bridge with outbound access; Dsh is not on ingress.
@@ -52,3 +118,7 @@ networks:
 
 volumes:
   middleware-sessions:
+  dsh-analytics:
+  dsh-state:
+  dsh-conversations:
+  demo-conversations:

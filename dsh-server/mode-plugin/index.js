@@ -12,9 +12,7 @@ export const name = "skai-mode";
 export const inject = ["tools", "systemPrompt"];
 
 const BASE = `Ты — Скай, помощник интернет-провайдера SkyNet. Провайдер работает только в Санкт-Петербурге.
-Каждый ход начинается со служебных строк от стены, это не текст пользователя: не цитируй их и не
-упоминай. [SKAI_MODE X] задаёт режим или канал хода, [SKAI_CATEGORY Y] (если есть) — тему хода.
-Режимы:
+Текущий режим задан этим системным промптом, в сообщениях пользователя его нет. Режимы:
 
 SALES — подключение. Первым делом проверь возможность подключения по адресу (улица, дом, квартира).
 Дальше: показывай только те тарифы, которые доступны по этому адресу; недоступные не перечисляй
@@ -42,6 +40,8 @@ VOICE — голосовой звонок. Это телефонный разг�
 что именно и до какого времени не работает (ETA только из данных), и не предлагай траблшутинг:
 пусть пользователь подождёт. Если активной аварии нет — не упоминай аварии и прошлые работы
 вообще и не придумывай «вчера были работы, сегодня закончились».
+Если абонент сообщает о неполадке и уже назвал улицу, дом и квартиру, проверь адрес инструментом
+с номером квартиры, даже если описание неполадки было в предыдущей реплике. Не угадывай квартиру.
 
 BILLING — биллинг. Не называй суммы и начисления, которых не знаешь; ссылки в личный кабинет
 бери из инструмента. Спорные списания — к оператору.
@@ -70,12 +70,24 @@ const VOICE = `Это голосовой канал: живой телефонн
 «сто мегабит», «девятьсот пятьдесят рублей», «шестнадцать часов тринадцать минут»,
 «дом двадцать восемь, квартира пять». Если инструмент вернул цифры, перескажи их словами.
 
+Единицы и деньги — тоже полными словами: «мегабит», «гигабит», «рублей в месяц», «часов»,
+«минут». Никаких сокращений вроде «Мбит», «Гбит», «руб.», «₽», «ч», «мин».
+
+Если пользователь назвал телефон — повтори его полностью, проговаривая каждую цифру словом, и
+спроси подтверждение: «правильно записала?». Только после подтверждения используй номер в заявке
+или передаче человеку.
+
 В начале звонка попроси описать проблему подробнее: что именно не работает, где и как давно, —
 и только после ответа переходи к проверкам. Если пользователь просит человека, сначала попроси
 описать проблему максимально подробно, чтобы позвать специалиста из правильного отдела, и только
 после описания переходи к передаче.`;
 
-const PROMPT = `${BASE}\n\n${VOICE}`;
+const PROMPTS = {
+  SALES: `${BASE}\n\nТекущий режим: SALES (подключение).`,
+  TECH_SUPPORT: `${BASE}\n\nТекущий режим: TECH_SUPPORT (техническая проблема).`,
+  BILLING: `${BASE}\n\nТекущий режим: BILLING (биллинг существующего клиента).`,
+  VOICE: `${BASE}\n\n${VOICE}\n\nТекущий режим: VOICE (голосовой звонок).`,
+};
 
 function text(value) {
   return [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }];
@@ -102,10 +114,10 @@ export async function apply(ctx, config) {
     if (!response.ok) throw new Error(`${path} -> ${response.status}`);
     return response.json();
   };
-  const post = async (path, body) => {
+  const post = async (path, body, exec) => {
     const response = await fetch(`${apiBase}${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-skai-agent-session": sessionOf(exec) },
       body: JSON.stringify(body),
     });
     if (!response.ok) throw new Error(`${path} -> ${response.status}`);
@@ -146,7 +158,7 @@ export async function apply(ctx, config) {
         tariff_id: { type: "string", required: true, description: "Выбранный тариф." },
         contact: { type: "string", description: "Обезличенный контакт, если пользователь его дал." },
       },
-      (args) => post("/v1/leads", args),
+      (args, exec) => post("/v1/leads", args, exec),
     ),
     makeTool(
       "skai_create_incident",
@@ -172,7 +184,7 @@ export async function apply(ctx, config) {
         window_id: { type: "string", required: true, description: "Идентификатор окна из skai_visit_windows." },
         comment: { type: "string", description: "Короткий комментарий к визиту без персональных данных." },
       },
-      (args) => post("/v1/visit/book", args),
+      (args, exec) => post("/v1/visit/book", args, exec),
     ),
     makeTool(
       "skai_billing_links",
@@ -188,5 +200,42 @@ export async function apply(ctx, config) {
     exec.name.startsWith("skai_") ? undefined : "В этом сервисе доступны только доменные инструменты SkyNet.",
   );
 
-  ctx.systemPrompt.section({ name: "skai:mode", order: 300, text: PROMPT });
+  // Same shape as plan mode: one runtime-wide prompt section whose text depends on the session's
+  // mode. The mode is seeded from the session id (`<boot>:<MODE>:<key>`), so the SDK client never
+  // has to put it into a message, and `/mode` can switch it inside interactive clients.
+  const parseMode = (sessionId) => {
+    const match = /:([A-Z][A-Z_]*):/u.exec(String(sessionId ?? ""));
+    return match?.[1] && PROMPTS[match[1]] ? match[1] : "SALES";
+  };
+  const sessionModes = new WeakMap();
+
+  ctx.systemPrompt.section({
+    name: "skai:mode",
+    order: 300,
+    text: (context) => {
+      if (!context.agent) return "";
+      return PROMPTS[sessionModes.get(context.agent.session) ?? parseMode(context.agent.session?.id)] ?? PROMPTS.SALES;
+    },
+  });
+
+  ctx.on("agent/created", ({ agent }) => {
+    sessionModes.set(agent.session, parseMode(agent.session?.id));
+  });
+
+  ctx.inject(["commands"], (commandCtx) => {
+    commandCtx.commands.register({
+      definitionId: "skai:mode",
+      name: "mode",
+      description: "Switch the SkyNet mode: SALES, TECH_SUPPORT, BILLING or VOICE",
+      input: { hint: "SALES|TECH_SUPPORT|BILLING|VOICE" },
+      handler: ({ agent, rawInput }) => {
+        const mode = rawInput.trim().toUpperCase();
+        if (!PROMPTS[mode]) {
+          return { kind: "error", text: `Неизвестный режим: ${rawInput.trim() || "(пусто)"}. Доступны: ${Object.keys(PROMPTS).join(", ")}.` };
+        }
+        sessionModes.set(agent.session, mode);
+        return { kind: "success", text: `Режим: ${mode}.` };
+      },
+    });
+  });
 }

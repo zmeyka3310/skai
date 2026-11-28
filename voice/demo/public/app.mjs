@@ -1,4 +1,4 @@
-import { playMp3 } from './audio.mjs';
+import { playMp3, waitCue } from './audio.mjs';
 import { turns } from './turns.mjs';
 import { visual } from './visual.mjs';
 
@@ -23,6 +23,7 @@ function muteLabel(muted) {
 
 function show(call, state) {
   if (call && current !== call) return;
+  if (state !== 'thinking') call?.waitCue?.stop();
   if (call) call.state = state;
   $('card').dataset.state = state;
   scene.state(state);
@@ -102,6 +103,7 @@ async function start() {
     call.ctx = new AudioContext({ latencyHint: 'interactive' });
     await call.ctx.resume();
     if (current !== call) return;
+    call.waitCue = waitCue(call.ctx, call.controller.signal);
     const stream = await navigator.mediaDevices.getUserMedia({ audio: {
       channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false,
     } });
@@ -148,6 +150,7 @@ async function start() {
     call.turns = turns({
       state: (state) => show(call, state), problem: (error, stage) => problem(call, error, stage),
       send: async (audio, interrupted) => {
+        call.waitCue.play();
         const headers = { 'Content-Type': 'audio/wav' };
         if (interrupted) {
           headers['X-Speech-Interrupt'] = '1';

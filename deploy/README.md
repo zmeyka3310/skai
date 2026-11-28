@@ -1,12 +1,13 @@
 # VPS deployment: GHCR + Watchtower
 
-On pushes to `main` (or manual runs on `main`), GitHub Actions tests middleware first, then builds and publishes both images in parallel for Linux `amd64` and `arm64`. Images are named `ghcr.io/<owner>/<repo>-middleware` and `ghcr.io/<owner>/<repo>-dsh`, with the full commit SHA as the build tag. A separate job tags both images as `latest` only after both publishes succeed. Set the repository Actions variable `SKAI_PROMOTE_DEPLOY=true` to also update the rolling `deploy` tags used by Watchtower. Validate the real Dsh runtime on staging before enabling promotion.
+On pushes to `main` (or manual runs on `main`), GitHub Actions tests middleware, admin, and the chat frontend, then builds and publishes the `-middleware`, `-dsh`, `-admin`, and `-frontend` images in parallel for Linux `amd64` and `arm64`, with the full commit SHA as the build tag. A separate job updates `latest` only after all images publish. Set `SKAI_PROMOTE_DEPLOY=true` to also update the rolling `deploy` tags used by Watchtower. Validate the real DSH runtime on staging before enabling promotion.
 
 ## First deploy
 
 On the VPS, install Docker Engine with the current Compose v2 plugin. Point the `skai.hudalla.dev` A record at the VPS (and its AAAA record only if IPv6 works). Allow inbound TCP 80 and 443 and make sure no other proxy is using them. Production Compose starts Traefik and creates its ingress network; no separate proxy or network setup is needed. Traefik redirects HTTP to HTTPS and obtains and renews the Let's Encrypt certificate using HTTP-01 on port 80. Copy `compose.yml`, `compose.prod.yml`, and this guide to the VPS. Run the commands below from the directory containing `compose.yml`.
 
-- In the root `.env`, set `SKAI_IMAGE_PREFIX=ghcr.io/<owner>/<repo>` (lowercase) and `TRAEFIK_ACME_EMAIL` to your Let's Encrypt contact email. The production domain defaults to `skai.hudalla.dev`; set `SKAI_DOMAIN` only to use a different DNS name. For staging, set `SKAI_IMAGE_TAG=<full commit SHA>`; for auto-updates use `SKAI_IMAGE_TAG=deploy` after promotion is enabled and both tags exist.
+- In the root `.env`, set `SKAI_IMAGE_PREFIX=ghcr.io/<owner>/<repo>` (lowercase) and `TRAEFIK_ACME_EMAIL` to your Let's Encrypt contact email. The production domain defaults to `skai.hudalla.dev`; set `SKAI_DOMAIN` only to use a different DNS name. For staging, set `SKAI_IMAGE_TAG=<full commit SHA>`; for auto-updates use `SKAI_IMAGE_TAG=deploy` after promotion is enabled and all tags exist.
+- The base Compose file records synthetic hackathon transcripts by default. The production override used by `deploy/update.sh` turns this off by default. Do not enable demo capture on deployments that serve real subscribers.
 - Put `OPENROUTER_API_KEY` and any other app runtime settings in `middleware/.env` on the VPS. Restrict access to both env files. Docker administrators can inspect container environment variables; keep those accounts trusted.
 - For Dsh agent turns, set `DEEPSEEK_API_KEY` in `dsh-server/.env`. For the default DeepSeek endpoint, use a DeepSeek key. To run the agent through OpenRouter, set `DSH_INFERENCE_BASE_URL=https://openrouter.ai/api` and use an OpenRouter key in `DEEPSEEK_API_KEY`. This setting does not change either classifier.
 - For Dsh’s internal decider, set `DECIDER_URL` to a reachable private decider or `https://openrouter.ai/api/alpha/decisions`. The OpenRouter endpoint also requires `DECIDER_API_KEY` (or `OPENROUTER_API_KEY`) **in `dsh-server/.env`**. The Python decider and model weights are not bundled. Without a reachable decider, Dsh falls back to the agent. See [Dsh configuration](../dsh-server/README.md) for optional model, timeout, and health-check overrides.
@@ -15,10 +16,26 @@ On the VPS, install Docker Engine with the current Compose v2 plugin. Point the 
 
 ```sh
 docker --config "$PWD/deploy/.watchtower-docker" compose -f compose.yml -f compose.prod.yml up -d --no-build --pull always
+curl --fail --silent --show-error --output /dev/null https://skai.hudalla.dev/
+curl --fail --silent --show-error --output /dev/null https://skai.hudalla.dev/inject.js
 curl --fail --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://skai.hudalla.dev/api/whoami
 ```
 
-The smoke check should print `204`. If the certificate isn't ready yet, check `docker compose -f compose.yml -f compose.prod.yml logs traefik` and retry. The app API is routed under `/api`; this stack does not serve a frontend at `/`. Dsh is reachable by middleware at `http://dsh:8099`, with outbound internet access and no host port or Traefik route. Named volumes preserve middleware sessions and the ACME account and certificates across container replacement.
+The API smoke check should print `204`. If the certificate isn't ready yet, check `docker compose -f compose.yml -f compose.prod.yml logs traefik` and retry. Open `https://skai.hudalla.dev/` to use the live chat widget. Traefik routes `/` and `/inject.js` to Nginx and `/api` to middleware on the same origin. Dsh is reachable by middleware at `http://dsh:8099`, with outbound internet access and no host port or Traefik route. Named volumes preserve middleware sessions and the ACME account and certificates across container replacement. Before applying the updated Compose files, make sure the `-frontend` image exists for the selected `SKAI_IMAGE_TAG`.
+
+### Admin dashboard
+
+1. Copy [`admin/.env.example`](../admin/.env.example) to `admin/.env`, restrict it with `chmod 600 admin/.env`, and set `NUXT_ADMIN_PASSWORD` (at least 12 characters, no default). The update script enables the admin profile when this file exists. For manual deploy, add `--profile admin` to the production Compose command above.
+2. Open `https://<domain>/admin/`. The dashboard refreshes every five seconds. DSH writes only allowlisted analytics data to `dsh-analytics`; admin mounts it read-only, does not join the DSH backend network, and never mounts `dsh-state`. A pre-volume DSH container's history is not migrated: back up any required private state securely **before** recreating it. Analytics starts at deployment; apply your retention and backup policy to these volumes.
+3. **Staged network demo only:** set `NUXT_DEMO=1` in `admin/.env` and `SKAI_ADMIN_DEMO_SIGNAL=1` in `dsh-server/.env` and recreate both services. Through the widget or browser call simulator, report **«На Невском проспекте, дом 28, квартира 17, не работает интернет»** (use a fictional apartment). When the assistant looks up that address with a flat number in a qualifying turn, the dashboard displays a demo alert on Overview and Network within the next poll. It expires after two hours, is isolated from live data, and never goes to SkyNet. DSH suspends real signal collection while the demo switch is on. Unset both switches and recreate both services to return to live mode.
+
+To preview the synthetic dashboard locally without a DSH runtime, from `admin/` run `npm ci`, create `admin/.env` as above with `NUXT_DEMO=1` and `NUXT_SECURE_COOKIE=0`, then run `npm run dev -- --host 127.0.0.1`. Open `http://127.0.0.1:3000/admin/`. The staged voice alert itself needs the DSH service and shared volume.
+
+**Internal transcript PoC:** set `SKAI_ARCHIVE_CONVERSATIONS=1` in `dsh-server/.env`, and configure a matching, strong `DSH_API_TOKEN` in both `middleware/.env` and `dsh-server/.env`. In `admin/.env` set `SKAI_VIEW_CONVERSATIONS=1` and `SKAI_STAFF_NETWORKS` to the comma-separated staff/VPN client CIDRs as seen by Traefik; no CIDRs means no staff transcript access. Recreate the affected services. Production Compose puts admin and Traefik on a dedicated internal network and trusts forwarded identity only from Traefik's assigned address; if its subnet conflicts with an existing network, update the subnet, proxy address and `SKAI_ADMIN_PROXY_PEERS` together. Keep Traefik's insecure forwarded-header trust disabled and never publish the admin container port.
+
+**Hackathon transcript archive (synthetic data only):** the base Compose stack records without an admin dashboard, admin login, staff CIDR, or new token. For a synthetic VPS using the production override, set `SKAI_DEMO_CHAT_ARCHIVE=1` in the root `.env` to enable recording and default viewing. Sign in with the existing password and open **Диалоги**; no separate viewing flag is required. This selects only the `demo-conversations` volume, not the staff archive. Set `SKAI_VIEW_DEMO_CONVERSATIONS=0` in `admin/.env` to hide demo transcripts without stopping capture, or `1` to view existing demo records even if capture is stopped. Turning recording off does not delete records. `NUXT_DEMO` does not sanitize transcripts.
+
+Demo recording covers valid, session-bound submissions to middleware, including classifier rejections and upstream failures. It also covers native DSH protobuf voice turns. A turn with no assistant response has an empty reply. Invalid or unauthenticated widget requests, debug endpoints, raw audio, attachments, and historical messages are not archived. Staff recording still covers successful authenticated DSH turns only. Neither archive volume expires automatically; protect the volumes and backups and remove records manually when needed.
 
 ### Log viewer
 
@@ -26,7 +43,7 @@ Before running production Compose, generate a random token with `openssl rand -h
 
 Dozzle has no published port and only joins a private network shared with Traefik. Its UI is filtered to the Skai Compose project, and container actions and shell access are disabled. The token is visible to Docker administrators through the Traefik routing label; avoid sharing rendered Compose output. A read-only Docker socket mount does not restrict which API calls the socket accepts, so keep the container and Docker host trusted. To rotate the token, edit `.env` and reapply production Compose.
 
-Once the app runs on the `deploy` tags, enable the optional `autoupdate` profile. Without it, the first-deploy command starts Traefik, middleware, Dsh and Dozzle, but not Watchtower.
+Once the app runs on the `deploy` tags, enable the optional `autoupdate` profile. Without it, the first-deploy command starts Traefik, frontend, middleware, Dsh and Dozzle, but not Watchtower.
 
 If you already started the old standalone `skai-watchtower` Compose project, run `down` with its original Compose file before enabling this profile to avoid running two updaters.
 
@@ -35,11 +52,13 @@ docker --config "$PWD/deploy/.watchtower-docker" compose -f compose.yml -f compo
 docker compose -f compose.yml -f compose.prod.yml --profile autoupdate logs -f watchtower
 ```
 
-Watchtower polls every five minutes and updates only opted-in Skai containers. Its Docker socket access is effectively host admin access; do not expose the socket or Watchtower to the network. The two tags are promoted separately, and Watchtower updates containers independently, so keep adjacent releases wire-compatible. If promotion fails halfway through, retry only if no newer release has been published; rerunning an older workflow can move the rolling tags back. Alternatively, pin both services to a known-good SHA. Watchtower only updates images; changes to Compose, routing, or VPS settings must be applied manually.
+Watchtower polls every five minutes and updates only opted-in Skai containers. Its Docker socket access is effectively host admin access; do not expose the socket or Watchtower to the network. Tags are promoted separately, and Watchtower updates containers independently, so keep adjacent releases wire-compatible. If promotion fails halfway through, retry only if no newer release has been published; rerunning an older workflow can move the rolling tags back. Alternatively, pin the stack to a known-good SHA. Watchtower only updates images; changes to Compose, routing, or VPS settings must be applied manually.
 
 ## Rollback and removal
 
 Stop Watchtower with `docker compose -f compose.yml -f compose.prod.yml --profile autoupdate stop watchtower`. Omitting the profile from a later `up` does not stop an already-running Watchtower. Set `SKAI_IMAGE_TAG` in the root `.env` to the previous known-good commit SHA and rerun the app deploy and smoke check. Return to `deploy` and enable the profile again only when ready to resume updates. To remove the stack, run `docker compose -f compose.yml -f compose.prod.yml --profile autoupdate down`; don't use `down -v` unless you intend to delete sessions and ACME state.
+
+If rolling back to before the frontend image existed, run `docker compose -f compose.yml -f compose.prod.yml stop frontend` with the current files, then use both Compose files from the older release along with its SHA. The frontend smoke checks do not apply to those releases.
 
 ## Update the VPS checkout
 

@@ -1,0 +1,170 @@
+<script setup lang="ts">
+import { ChartNoAxesCombined, LayoutGrid, LogOut, Radio, RefreshCw, MessagesSquare } from 'lucide-vue-next'
+
+type Insights = Awaited<ReturnType<typeof import('../server/utils/insights.mjs').getInsights>>
+const config = useRuntimeConfig()
+const base = config.app.baseURL
+const authenticated = ref<boolean | null>(null)
+const password = ref('')
+const loginError = ref('')
+const submitting = ref(false)
+const loading = ref(false)
+const loadError = ref(false)
+const data = shallowRef<Insights | null>(null)
+const demoMode = ref(false)
+const conversationsEnabled = ref(false)
+const range = ref('24h')
+const channel = ref('all')
+const view = ref('overview')
+let timer: ReturnType<typeof setInterval> | undefined
+let activeRequest: AbortController | undefined
+
+const navigation = [
+  { id: 'overview', label: 'Обзор', icon: LayoutGrid },
+  { id: 'network', label: 'Сбои сети', icon: Radio },
+  { id: 'demand', label: 'Спрос и визиты', icon: ChartNoAxesCombined },
+  { id: 'conversations', label: 'Диалоги', icon: MessagesSquare },
+]
+const sections = computed(() => navigation.find(item => item.id === view.value) ?? navigation[0]!)
+const ranges = [['24h', '24 часа'], ['7d', '7 дней'], ['30d', '30 дней']]
+const channels = [['all', 'Все каналы'], ['chat', 'Чат'], ['voice', 'Звонки']]
+const outcomeStats = [
+  { key: 'success', label: 'Заявка или визит' },
+  { key: 'failure', label: 'Техническая ошибка' },
+  { key: 'handoff', label: 'Запись для оператора' },
+  { key: 'unknown', label: 'Нет подтверждённого результата' },
+] as const
+const num = (n: number) => new Intl.NumberFormat('ru-RU').format(n)
+const pct = (n: number) => new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 }).format(n)
+const hasNetwork = computed(() => Boolean(data.value && (data.value.network.outages.length || data.value.network.signals.some(signal => !signal.stale) || data.value.network.notifications.length)))
+const demand = [{ key: 'leads', label: 'Заявки на подключение' }, { key: 'incidents', label: 'Инциденты' }, { key: 'visits', label: 'Забронированные визиты' }] as const
+
+async function refresh(force = false) {
+  if (!authenticated.value || (loading.value && !force)) return
+  activeRequest?.abort()
+  const request = new AbortController()
+  activeRequest = request
+  loading.value = true
+  try {
+    const next = await $fetch<Insights>(`${base}api/insights`, { query: { range: range.value, channel: view.value === 'overview' ? channel.value : 'all' }, signal: request.signal, timeout: 4500, retry: 0 })
+    if (activeRequest === request) { data.value = next; demoMode.value = next.demo; loadError.value = false }
+  } catch (error: any) {
+    if (request.signal.aborted) return
+    if (error?.statusCode === 401) expire()
+    else loadError.value = true
+  } finally {
+    if (activeRequest === request) loading.value = false
+  }
+}
+
+async function login() {
+  submitting.value = true
+  loginError.value = ''
+  try {
+    const result = await $fetch<{ conversations: boolean }>(`${base}api/login`, { method: 'POST', body: { password: password.value } })
+    password.value = ''
+    authenticated.value = true
+    conversationsEnabled.value = result.conversations
+    await refresh()
+  } catch (error: any) {
+    loginError.value = error?.statusCode === 429 ? 'Слишком много попыток. Повторите через минуту.' : error?.statusCode === 503 ? 'Вход не настроен. Обратитесь к администратору.' : 'Не удалось войти. Проверьте пароль.'
+  } finally { submitting.value = false }
+}
+
+async function logout() {
+  try {
+    await $fetch(`${base}api/logout`, { method: 'POST' })
+    expire()
+  } catch { loadError.value = true }
+}
+
+function expire() {
+  activeRequest?.abort(); loading.value = false; data.value = null; authenticated.value = false
+  conversationsEnabled.value = false; view.value = 'overview'; demoMode.value = false
+}
+
+watch([range, channel, view], () => { if (view.value !== 'conversations') { data.value = null; void refresh(true) } })
+onMounted(async () => {
+  timer = setInterval(() => { void refresh() }, 5000)
+  try {
+    const session = await $fetch<{ authenticated: boolean, conversations: boolean }>(`${base}api/session`, { timeout: 4500 })
+    authenticated.value = session.authenticated; conversationsEnabled.value = session.conversations
+  }
+  catch { authenticated.value = false }
+  await refresh()
+})
+onUnmounted(() => { clearInterval(timer); activeRequest?.abort() })
+</script>
+
+<template>
+  <main v-if="!authenticated" class="login-shell">
+    <UiCard class="login-card">
+      <h1>SKAI</h1>
+      <form v-if="authenticated === false" @submit.prevent="login">
+        <label for="password">Пароль</label>
+        <input id="password" v-model="password" type="password" autocomplete="current-password" required maxlength="256" />
+        <p v-if="loginError" role="alert" class="error-text">{{ loginError }}</p>
+        <UiButton variant="primary" type="submit" :disabled="submitting">Войти</UiButton>
+      </form><p v-else class="muted" role="status">Проверка сессии…</p>
+    </UiCard>
+  </main>
+  <div v-else class="shell">
+    <aside class="sidebar">
+      <div class="brand">SKAI</div>
+      <nav aria-label="Разделы аналитики">
+        <button v-for="item in navigation" :key="item.id" :class="['nav-item', { selected: view === item.id }]" :aria-current="view === item.id ? 'page' : undefined" @click="view = item.id">
+          <component :is="item.icon" :size="16" /> {{ item.label }}
+        </button>
+      </nav>
+      <UiButton variant="ghost" class="logout" @click="logout"><LogOut :size="16" /> Выйти</UiButton>
+    </aside>
+    <main class="content">
+      <header class="page-title">
+        <div class="title-row"><h1>{{ sections.label }}</h1><span v-if="demoMode" class="tag">Демо-данные</span></div>
+        <div v-if="view !== 'conversations'" class="filters">
+          <select v-model="range" aria-label="Период"><option v-for="option in ranges" :key="option[0]" :value="option[0]">{{ option[1] }}</option></select>
+          <select v-if="view === 'overview'" v-model="channel" aria-label="Канал"><option v-for="option in channels" :key="option[0]" :value="option[0]">{{ option[1] }}</option></select>
+          <UiButton aria-label="Обновить" :disabled="loading" @click="refresh()"><RefreshCw :size="15" /></UiButton>
+        </div>
+      </header>
+      <template v-if="view === 'conversations'">
+        <ConversationPanel v-if="conversationsEnabled" @expired="expire" />
+        <UiCard v-else class="panel muted">Архив недоступен. Обратитесь к администратору стенда.</UiCard>
+      </template>
+      <template v-else>
+        <p v-if="loadError" class="notice" role="alert">{{ data ? 'Не удалось обновить данные' : 'Данные недоступны' }}</p>
+        <p v-if="!data && !loadError" class="muted" role="status">Загрузка…</p>
+        <template v-if="data">
+          <p v-if="data.sources.events === 'partial' && view !== 'network'" class="muted">Неполные данные за период</p>
+          <template v-if="view === 'overview'">
+            <div class="split-grid">
+              <UiCard class="panel outcome-summary">
+                <h2>Доля успешных диалогов</h2>
+                <strong class="metric">{{ data.outcomes.rate === null ? '—' : pct(data.outcomes.rate) }}</strong>
+                <p class="muted">{{ data.outcomes.decided ? `${num(data.outcomes.success)} из ${num(data.outcomes.decided)} (заявка, визит или техническая ошибка)` : 'Нет заявок, визитов или технических ошибок' }}</p>
+              </UiCard>
+              <UiCard class="panel">
+                <div class="panel-head"><h2>Результаты диалогов</h2><span class="tag">{{ num(data.outcomes.total) }}</span></div>
+                <dl><div v-for="item in outcomeStats" :key="item.key" class="list-row"><dt>{{ item.label }}</dt><dd>{{ data.outcomes.total ? num(data.outcomes[item.key]) : '—' }}</dd></div></dl>
+              </UiCard>
+            </div>
+            <UiCard v-if="data.outcomes.total" class="panel">
+              <div class="panel-head"><h2>Диалоги за период</h2><div class="legend"><span><i /> Чат</span><span><i /> Звонки</span></div></div>
+              <ActivityChart :rows="data.dialogueActivity" :range="range" />
+            </UiCard>
+            <NetworkPanel v-if="data.network.demoAlert || hasNetwork" :network="data.network" :outage-state="data.sources.outages" :signal-state="data.sources.signals" />
+          </template>
+          <NetworkPanel v-if="view === 'network'" :network="data.network" full :outage-state="data.sources.outages" :signal-state="data.sources.signals" />
+          <template v-if="view === 'demand'">
+            <div class="stats-grid"><UiCard v-for="item in demand" :key="item.key" class="panel"><h2>{{ item.label }}</h2><strong class="metric">{{ data.sources.events === 'missing' ? '—' : num(data.counts[item.key]) }}</strong></UiCard></div>
+            <div class="split-grid">
+              <UiCard class="panel"><div class="panel-head"><h2>Тарифы по заявкам</h2></div><RankingList :items="data.tariffs" /></UiCard>
+              <UiCard class="panel"><div class="panel-head"><h2>Окна визитов</h2></div><RankingList :items="data.bookings" /></UiCard>
+              <UiCard class="panel"><div class="panel-head"><h2>Заявки и инциденты по домам</h2></div><RankingList :items="data.buildings" building /></UiCard>
+            </div>
+          </template>
+        </template>
+      </template>
+    </main>
+  </div>
+</template>

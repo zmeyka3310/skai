@@ -12,13 +12,19 @@ for tool in docker python3; do
 done
 
 # Require these settings from the VPS .env, not from an inherited shell variable.
-unset SKAI_IMAGE_PREFIX SKAI_IMAGE_TAG TRAEFIK_ACME_EMAIL DOZZLE_TOKEN
+unset SKAI_IMAGE_PREFIX SKAI_IMAGE_TAG TRAEFIK_ACME_EMAIL DOZZLE_TOKEN SKAI_DEMO_CHAT_ARCHIVE
 
 docker_cli=(docker)
 if [[ -f deploy/.watchtower-docker/config.json ]]; then
   docker_cli+=(--config "$PWD/deploy/.watchtower-docker")
 fi
 compose=("${docker_cli[@]}" compose --env-file .env -f compose.yml -f compose.prod.yml)
+select_profiles() {
+  profiles=()
+  if [[ -f admin/.env ]]; then profiles=(--profile admin); fi
+  return 0
+}
+select_profiles
 
 check_config() {
   local file
@@ -27,8 +33,8 @@ check_config() {
   done
 
   # Compose parses dotenv and merges service settings. Keep the resolved secrets off stdout/stderr.
-  "${compose[@]}" --profile autoupdate config --format json 2>/dev/null | python3 -c '
-import json, re, sys
+  "${compose[@]}" ${profiles[@]+"${profiles[@]}"} --profile autoupdate config --format json 2>/dev/null | python3 -c '
+import ipaddress, json, re, sys
 from urllib.parse import urlsplit
 
 try:
@@ -39,6 +45,18 @@ except (ValueError, KeyError):
 middleware = services["middleware"].get("environment", {})
 dsh = services["dsh"].get("environment", {})
 errors = []
+if "admin" in services and len(services["admin"].get("environment", {}).get("NUXT_ADMIN_PASSWORD") or "") < 12:
+    errors.append("Set NUXT_ADMIN_PASSWORD (at least 12 characters) in admin/.env.")
+admin = services.get("admin", {}).get("environment", {})
+if admin.get("SKAI_VIEW_DEMO_CONVERSATIONS", admin.get("SKAI_DEMO_CHAT_ARCHIVE")) != "1" and admin.get("SKAI_VIEW_CONVERSATIONS") == "1":
+    try:
+        networks = (admin.get("SKAI_STAFF_NETWORKS") or "").split(",")
+        if any("/" not in value or ipaddress.ip_network(value.strip(), strict=False).prefixlen == 0 for value in networks):
+            raise ValueError()
+    except ValueError:
+        errors.append("Set explicit staff CIDRs in SKAI_STAFF_NETWORKS in admin/.env.")
+if dsh.get("SKAI_ARCHIVE_CONVERSATIONS") == "1" and not (dsh.get("DSH_API_TOKEN") or "").strip():
+    errors.append("Transcript capture requires matching DSH_API_TOKEN values in middleware/.env and dsh-server/.env.")
 for source, key, env in [("middleware/.env", "OPENROUTER_API_KEY", middleware),
                          ("dsh-server/.env", "DEEPSEEK_API_KEY", dsh)]:
     if not (env.get(key) or "").strip():
@@ -76,10 +94,11 @@ git rev-parse --abbrev-ref '@{upstream}' >/dev/null
 "${docker_cli[@]}" info >/dev/null
 
 git pull --rebase
+select_profiles
 check_config
 echo 'Production configuration passed.'
 
 trap 'echo "Update failed after shutdown began. Check the error above and rerun the script to start the stack." >&2' ERR
-"${compose[@]}" --profile autoupdate down
-"${compose[@]}" up -d --no-build --pull always
+"${compose[@]}" --profile admin --profile autoupdate down
+"${compose[@]}" ${profiles[@]+"${profiles[@]}"} up -d --no-build --pull always
 echo 'Production stack started.'
