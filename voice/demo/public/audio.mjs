@@ -38,92 +38,87 @@ export function waitCue(ctx, signal) {
   };
 }
 
-function event(target, type, signal, errorTarget = target) {
-  return new Promise((resolve, reject) => {
-    const clear = () => {
-      target.removeEventListener(type, done);
-      errorTarget.removeEventListener('error', error);
-      signal.removeEventListener('abort', abort);
-    };
-    const done = () => { clear(); resolve(); };
-    const error = () => { clear(); reject(new Error(`Audio ${type} failed`)); };
-    const abort = () => { clear(); reject(signal.reason); };
-    if (signal.aborted) return abort();
-    target.addEventListener(type, done, { once: true });
-    errorTarget.addEventListener('error', error, { once: true });
-    signal.addEventListener('abort', abort, { once: true });
+export async function playPcm(ctx, response, outerSignal, onPlaying, onWaiting, destination) {
+  const signal = AbortSignal.any([outerSignal, AbortSignal.timeout(185_000)]);
+  const rate = 24_000;
+  const reader = response.body.getReader();
+  const active = new Set();
+  const { promise: ended, resolve: finish } = Promise.withResolvers();
+  let tail = 0, samples = 0, complete = false, playing = false;
+  function waiting() {
+    if (!playing) return;
+    playing = false;
+    onWaiting();
+  }
+  // Pool tiny network chunks and carry a partial sample into the next chunk.
+  const batch = new Uint8Array(4800);
+  let used = 0;
+  const position = () => ({
+    playedMs: Math.round(Math.max(0, samples / rate - Math.max(0, tail - ctx.currentTime)) * 1000),
+    durationMs: complete ? Math.round(samples / rate * 1000) : undefined,
   });
-}
-
-export async function playMp3(audio, response, outerSignal, onPlaying, onWaiting) {
-  const cleanup = new AbortController();
-  const signal = AbortSignal.any([outerSignal, cleanup.signal, AbortSignal.timeout(120_000)]);
-  let url;
-  let reader;
   const stop = () => {
-    audio.pause();
-    audio.removeAttribute('src');
-    audio.load();
-    if (url) URL.revokeObjectURL(url);
-    url = undefined;
-    if (reader) void reader.cancel().catch(() => {});
+    void reader.cancel().catch(() => {});
+    for (const source of active) {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+    }
+    active.clear();
+    finish();
   };
   signal.addEventListener('abort', stop, { once: true });
-  let complete = false;
-  const playingEvent = () => onPlaying(() => ({
-    playedMs: Math.round(audio.currentTime * 1000),
-    durationMs: complete && Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : undefined,
-  }));
-  audio.addEventListener('playing', playingEvent);
-  audio.addEventListener('waiting', onWaiting);
-  try {
-    signal.throwIfAborted();
-    if (globalThis.MediaSource?.isTypeSupported('audio/mpeg') && response.body) {
-      const media = new MediaSource();
-      const opened = event(media, 'sourceopen', signal, audio);
-      url = URL.createObjectURL(media);
-      audio.src = url;
-      await opened;
-      const buffer = media.addSourceBuffer('audio/mpeg');
-      const finished = event(audio, 'ended', signal);
-      // Attach handlers immediately; a short or failed stream can settle while we are still reading.
-      void finished.catch(() => {});
-      reader = response.body.getReader();
-      let playing;
-      for (;;) {
-        const { value, done } = await reader.read();
-        signal.throwIfAborted();
-        if (done) break;
-        if (!value.length) continue;
-        buffer.appendBuffer(value);
-        await event(buffer, 'updateend', signal);
-        if (!playing && buffer.buffered.length && buffer.buffered.end(0) >= 0.10) {
-          playing = audio.play();
-          void playing.catch(() => cleanup.abort());
-        }
+  function schedule(bytes) {
+    const length = bytes.length / 2;
+    const audio = ctx.createBuffer(1, length, rate);
+    const data = audio.getChannelData(0);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let i = 0; i < length; i++) data[i] = view.getInt16(i * 2, true) / 32768;
+    const source = ctx.createBufferSource();
+    source.buffer = audio;
+    source.connect(destination);
+    const now = ctx.currentTime;
+    if (now > tail) waiting();
+    active.add(source);
+    source.onended = () => {
+      active.delete(source);
+      source.disconnect();
+      if (!active.size) {
+        if (complete) finish();
+        else waiting();
       }
-      if (!buffer.buffered.length) throw new Error('Empty audio');
-      media.endOfStream();
-      complete = true;
-      await (playing ?? audio.play());
-      await finished;
-    } else {
-      const blob = await response.blob();
-      signal.throwIfAborted();
-      if (!blob.size) throw new Error('Empty audio');
-      url = URL.createObjectURL(blob);
-      audio.src = url;
-      const finished = event(audio, 'ended', signal);
-      void finished.catch(() => {});
-      complete = true;
-      await audio.play();
-      await finished;
+    };
+    const start = Math.max(now, tail);
+    source.start(start);
+    tail = start + audio.duration;
+    samples += length;
+    if (!playing) {
+      playing = true;
+      onPlaying(position);
     }
+  }
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      for (let offset = 0; offset < value.length;) {
+        const length = Math.min(value.length - offset, batch.length - used);
+        batch.set(value.subarray(offset, offset + length), used);
+        offset += length;
+        used += length;
+        if (used === batch.length) { schedule(batch); used = 0; }
+      }
+    }
+    if (used % 2 || (!used && !samples)) throw new Error('Invalid PCM audio');
+    if (used) schedule(batch.subarray(0, used));
+    complete = true;
+    if (active.size) await ended;
+    signal.throwIfAborted();
   } finally {
-    audio.removeEventListener('playing', playingEvent);
-    audio.removeEventListener('waiting', onWaiting);
-    if (!signal.aborted) cleanup.abort();
-    else if (url) stop();
     signal.removeEventListener('abort', stop);
+    stop();
+    reader.releaseLock();
   }
 }

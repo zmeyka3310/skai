@@ -16,7 +16,7 @@ const string = (text) => {
   const len = Buffer.byteLength(text);
   return Buffer.concat([Buffer.from(len < 128 ? [10, len] : [10, (len & 127) | 128, len >>> 7]), Buffer.from(text)]);
 };
-const mp3 = Uint8Array.of(0xff, 0xfb, 0x90, 0x64);
+const pcm = Uint8Array.of(0xff, 0xfb, 0x90, 0x64);
 const voiceToken = 'a'.repeat(64);
 
 // Speak HTTP like the local TLS-terminating proxy: fetch may rewrite Host or Sec-Fetch-*.
@@ -51,9 +51,9 @@ async function harness(t, options = {}) {
       const { transcript: text, confidence } = behavior;
       return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ text, confidence }));
     }
-    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Type', 'audio/pcm');
     if (behavior.stream) return behavior.stream(res);
-    return res.end(mp3);
+    return res.end(pcm);
   }));
   const voice = await listen(t, voiceServer({ key: 'offline-test-key', token: voiceToken, base: provider }));
   let cookies = 0;
@@ -137,14 +137,14 @@ test('production paths: HTTPS Host/Origin, redirect and assets, scoped calls, be
   const result = await turn(id);
   assert.equal(result.status, 200);
   const { replyId } = await result.json();
-  assert.deepEqual(new Uint8Array(await (await speech(id, replyId)).arrayBuffer()), mp3);
+  assert.deepEqual(new Uint8Array(await (await speech(id, replyId)).arrayBuffer()), pcm);
   assert.equal((await request('/api/call', { method: 'DELETE', headers: { 'X-Call-Id': id } })).status, 204);
   assert.deepEqual(seen.middleware.map(({ url }) => url), ['/whoami', '/sendMessage']);
   assert.equal(seen.middleware[0].headers['x-skai-channel'], undefined);
   assert.equal(seen.middleware[1].headers['x-skai-channel'], 'voice');
 });
 
-test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → Nadia audio, once', async (t) => {
+test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → Gemini PCM, once', async (t) => {
   const greeting = 'Привет! Я - Скай. Попробую помочь, или позову человека, если у меня не получится.';
   const { request, open, turn, speech, seen } = await harness(t, { behavior: { reply: `**${greeting}**` } });
   const id = await open();
@@ -156,8 +156,8 @@ test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → N
   assert.equal((await speech(nextCall, result.replyId)).status, 409);
   const voiced = await speech(id, result.replyId);
   assert.equal(voiced.status, 200);
-  assert.equal(voiced.headers.get('content-type'), 'audio/mpeg');
-  assert.deepEqual(new Uint8Array(await voiced.arrayBuffer()), mp3);
+  assert.equal(voiced.headers.get('content-type'), 'audio/pcm');
+  assert.deepEqual(new Uint8Array(await voiced.arrayBuffer()), pcm);
   assert.equal((await speech(id, result.replyId)).status, 409);
   assert.equal((await request('/api/call', { method: 'DELETE', headers: { 'X-Call-Id': id } })).status, 204);
   assert.equal((await turn(id)).status, 404);
@@ -177,9 +177,9 @@ test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → N
   assert.equal(seen.voice[0].body.model, 'openai/whisper-1');
   assert.equal(seen.voice[0].body.language, 'ru');
   assert.deepEqual(seen.voice[1].body, {
-    model: 'bytedance-seed/seed-tts-3-0', input: greeting, voice: 'multi_female_nadia_v3_uranus_bigtts',
-    instructions: 'feminine, empathetic, expressive',
-    response_format: 'mp3', output_delivery: 'stream',
+    model: 'google/gemini-3.8-flash-tts', input: greeting, voice: 'Fenrir',
+    instructions: 'Speak warmly and clearly, in the language of the input.',
+    response_format: 'pcm', output_delivery: 'stream',
   });
 });
 
@@ -221,13 +221,13 @@ test('aborting streamed playback reaches the provider and does not resend chat',
   const { open, turn, speech, request, behavior, seen } = await harness(t);
   behavior.stream = (res) => {
     res.once('close', upstreamClosed.resolve);
-    res.write(mp3);
+    res.write(pcm);
   };
   const id = await open();
   const { replyId } = await (await turn(id)).json();
   const controller = new AbortController();
   const response = await speech(id, replyId, { signal: controller.signal });
-  assert.deepEqual((await response.body.getReader().read()).value, mp3);
+  assert.deepEqual((await response.body.getReader().read()).value, pcm);
   controller.abort();
   await Promise.race([upstreamClosed.promise, new Promise((_, reject) => {
     setTimeout(() => reject(new Error('provider stream was not canceled')), 2000).unref();

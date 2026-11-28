@@ -59,13 +59,21 @@ export async function requireMime(response, ...types) {
   }
 }
 
-export async function streamMp3(response, res, signal) {
-  await requireMime(response, 'audio/mpeg', 'audio/mp3');
+export async function streamPcm(response, res, signal) {
+  await requireMime(response, 'audio/pcm', 'application/octet-stream');
+  const max = 120 * 24_000 * 2;
+  const size = Number(response.headers.get('content-length'));
+  if (size > max || size % 2) {
+    await response.body.cancel();
+    throw new HttpError(502);
+  }
   let bytes = 0;
   const limit = new Transform({ transform(chunk, _, next) {
     bytes += chunk.length;
-    next(bytes > 4 * 1024 * 1024 ? new HttpError(502) : null, chunk);
+    next(bytes > max ? new HttpError(502) : null, chunk);
+  }, flush(next) {
+    next(!bytes || bytes % 2 ? new HttpError(502) : null);
   } });
-  res.writeHead(200, { 'Content-Type': 'audio/mpeg' });
+  res.writeHead(200, { 'Content-Type': 'audio/pcm' });
   await pipeline(Readable.fromWeb(response.body), limit, res, { signal });
 }

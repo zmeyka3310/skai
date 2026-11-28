@@ -35,23 +35,27 @@ main {
   width: min(100%, 64rem); height: var(--stage-height);
   margin-bottom: clamp(.5rem, 2svh, 1.5rem);
 }
-.emblem.has-mascot {
-  --wing: min(22%, var(--stage-height) * .52);
-  grid-template-columns: var(--wing) minmax(0, 1fr) var(--wing);
+.planet { position: relative; grid-area: 1 / 1; min-width: 0; min-height: 0; container-type: size; }
+.planet::before {
+  content: ''; position: absolute; inset: 50% auto auto 50%;
+  translate: -50% -50%; width: 52cqmin; aspect-ratio: 1;
+  border-radius: 50%; backdrop-filter: blur(10px);
+  mask-image: radial-gradient(circle, #000 72%, transparent 100%);
 }
-.planet { position: relative; min-width: 0; min-height: 0; container-type: size; }
-.has-mascot .planet { grid-column: 2; }
+.gl [data-state]:not([data-state='idle']) .planet::before { width: 26cqmin; }
+html:not(.gl) .planet::before { width: min(67cqh, 75%); }
 .emblem::before {
   content: ''; position: absolute; z-index: -1; inset: -10% 0;
   background: radial-gradient(circle, #c2dca14d .65px, transparent 1px) center / 9px 9px;
   mask-image: radial-gradient(ellipse, transparent 24%, #0008 47%, transparent 70%);
 }
-#field { display: block; width: 100%; height: 100%; opacity: 0; }
+#field { position: relative; display: block; width: 100%; height: 100%; opacity: 0; }
 .gl #field { opacity: 1; }
 /* The fallback is painted before JS starts; motion preferences never hide the artwork. */
 html:not(.gl) .planet::after {
   content: ''; position: absolute; width: min(67cqh, 75%); aspect-ratio: 1; inset: 50% auto auto 50%;
   transform: translate(-50%, -50%) rotate(-27deg); border-radius: 50%;
+  opacity: .5;
   background:
     radial-gradient(circle at 34% 24%, #fff9e475, transparent 24%),
     radial-gradient(circle at 35% 33%, transparent 38%, #0d251a8c 74%, #c6dbc1 96%),
@@ -59,19 +63,18 @@ html:not(.gl) .planet::after {
     conic-gradient(from 64deg at 40% 46%, #194e3d, #d7e6dc, #7ba77e, #24563a, #b2e86c, #446440, #194e3d);
 }
 .mascot {
-  position: relative;
-  place-self: center;
-  width: 82%;
+  position: absolute; z-index: -1;
+  left: calc(50% - min(15%, var(--stage-height) * .3)); top: 50%; translate: -50% -50%;
+  width: min(37%, var(--stage-height) * .72);
   aspect-ratio: 1;
   pointer-events: none;
-  filter: drop-shadow(0 .45rem 1.75rem #0009);
+  filter: blur(4px);
 }
 .mascot [data-pose] { position: absolute; inset: 0; }
 .mascot svg { display: block; width: 100%; height: 100%; }
 [data-state='connecting'] .mascot { animation: cloud-float 1.4s ease-in-out infinite; }
 [data-state='listening']:not([data-muted='true']) .mascot { animation: cloud-float 3s ease-in-out infinite; }
 [data-state='recording'] .mascot { transform: translateY(-3%) scale(1.05); }
-[data-state='synthesizing'] .mascot, [data-state='buffering'] .mascot { filter: drop-shadow(0 0 1.25rem #a9f3f044); }
 [data-state='speaking'] .mascot { animation: cloud-speak .74s ease-in-out infinite; }
 @keyframes cloud-float { 50% { transform: translateY(-4%); } }
 @keyframes cloud-speak {

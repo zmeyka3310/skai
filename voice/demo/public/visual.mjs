@@ -144,7 +144,7 @@ void main() {
     silk = mix(silk,silk.g*vec3(.78,1.20,.36),.8*(listen+record));
     silk = mix(silk,vec3(1.,.54,.18)*(.27+arch*.7),think);
     silk = mix(silk,pearl*(.26+.78*arch),.8*(synth+speak));
-    over(light,silk,edge);
+    over(light,silk,edge*.5);
   }
   if (q.y < 0.) light = trails + light*(1.-trails.a);
   if (listen>.001) {
@@ -320,15 +320,15 @@ export function visual(canvas) {
   }
   return {
     state(next) { state = next === 'buffering' ? 'synthesizing' : next; },
-    attach(context, source, audio) {
+    attach(context, source) {
       try {
         mic = channel(context);
         source.connect(mic.node);
         out = channel(context);
-        const playback = context.createMediaElementSource(audio);
-        playback.connect(context.destination);
-        playback.connect(out.node);
+        out.node.connect(context.destination);
+        return out.node;
       } catch { mic = out = undefined; }
+      return context.destination;
     },
     detach() {
       mic = out = instrument = undefined;

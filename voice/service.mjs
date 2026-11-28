@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { abortOnClose, fail, HttpError, json, mime, readRequest, readResponse, requireMime, streamMp3 } from './http.mjs';
+import { abortOnClose, fail, HttpError, json, mime, readRequest, readResponse, requireMime, streamPcm } from './http.mjs';
 import { isWav, maxWav } from './wav.mjs';
 
 const openRouter = 'https://openrouter.ai/api/v1';
@@ -55,11 +55,11 @@ export function voiceServer({ key, token, base = openRouter, fetcher = fetch }) 
       const text = typeof value?.text === 'string' ? value.text.trim() : '';
       if (!text || Buffer.byteLength(text) > maxTextBytes) throw new HttpError(400);
       const response = await call('/audio/speech', {
-        model: 'bytedance-seed/seed-tts-3-0', input: text, voice: 'multi_female_nadia_v3_uranus_bigtts',
-        instructions: 'feminine, empathetic, expressive',
-        response_format: 'mp3', output_delivery: 'stream',
+        model: 'google/gemini-3.8-flash-tts', input: text, voice: 'Fenrir',
+        instructions: 'Speak warmly and clearly, in the language of the input.',
+        response_format: 'pcm', output_delivery: 'stream',
       }, 45_000);
-      await streamMp3(response, res, closed);
+      await streamPcm(response, res, closed);
     } catch (error) {
       fail(res, error);
     } finally {
