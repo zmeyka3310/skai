@@ -7,6 +7,8 @@ import quietData from './mascot-quiet.json'
 import { createHttpTransport } from './transport.js'
 import texts from './texts.js'
 import { createSession } from './demo/engine.js'
+import { renderAssistantMarkdown } from './markdown.js'
+import { readRouterModel, routerModelLimit, saveRouterModel, validRouterModel } from './router-model.js'
 
 const props = defineProps({
   config: { type: Object, default: () => ({}) },
@@ -36,6 +38,27 @@ const messages = ref([])
 const chips = ref([])
 const typing = ref(false)
 const draft = ref('')
+const routerModel = ref(readRouterModel())
+const routerDraft = ref(routerModel.value)
+const routerStatus = ref('')
+
+function updateRouterModel(value) {
+  if (!validRouterModel(value.trim())) {
+    routerStatus.value = texts.routerMemory.invalid
+    return
+  }
+  if (!saveRouterModel(value)) {
+    routerStatus.value = texts.routerMemory.failed
+    return
+  }
+  routerModel.value = readRouterModel()
+  routerDraft.value = routerModel.value
+  routerStatus.value = routerModel.value ? texts.routerMemory.saved : texts.routerMemory.removed
+}
+
+function useRouterModel() {
+  if (routerModel.value) draft.value = [draft.value.trim(), routerModel.value].filter(Boolean).join(' ')
+}
 const step = ref('welcome')
 const progress = ref(0)
 const formError = ref('')
@@ -580,7 +603,7 @@ onBeforeUnmount(() => {
             <!-- ответ помощника -->
             <div v-else class="sa-row sa-row--bot">
               <template v-if="m.kind === 'text'">
-                <p class="sa-bubble">{{ m.text }}</p>
+                <div class="sa-bubble sa-markdown" v-html="renderAssistantMarkdown(m.text)"></div>
                 <!-- оценка ответа: только для живых ответов сервера -->
                 <div v-if="m.fromServer && !m.system" class="sa-rate">
                   <template v-if="!m.rating">
@@ -792,6 +815,20 @@ onBeforeUnmount(() => {
                 </button>
               </div>
 
+              <details v-if="inputEnabled" class="sa-router-memory">
+                <summary>{{ texts.routerMemory.title }}</summary>
+                <form @submit.prevent="updateRouterModel(routerDraft)">
+                  <label>{{ texts.routerMemory.hint }}
+                    <input v-model="routerDraft" :maxlength="routerModelLimit" placeholder="TP-Link Archer C6" />
+                  </label>
+                  <div>
+                    <button type="submit" :disabled="!routerDraft.trim()">{{ texts.routerMemory.save }}</button>
+                    <button type="button" :disabled="!routerModel || busy" @click="useRouterModel">{{ texts.routerMemory.use }}</button>
+                    <button type="button" :disabled="!routerModel" @click="updateRouterModel('')">{{ texts.routerMemory.remove }}</button>
+                  </div>
+                  <span role="status">{{ routerStatus }}</span>
+                </form>
+              </details>
               <form v-if="inputEnabled" class="sa-input" @submit.prevent="sendText">
                 <span class="sa-input__icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24">

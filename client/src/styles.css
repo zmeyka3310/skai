@@ -264,6 +264,19 @@
   justify-content: flex-end;
 }
 
+.sa-markdown { white-space: normal; overflow-wrap: anywhere; }
+.sa-markdown > :first-child { margin-top: 0; }
+.sa-markdown > :last-child { margin-bottom: 0; }
+.sa-markdown :is(ul, ol) { padding-inline-start: 1.4em; }
+.sa-markdown ul { list-style: disc; }
+.sa-markdown ol { list-style: decimal; }
+.sa-markdown pre { overflow-x: auto; white-space: pre; }
+.sa-markdown blockquote { border-inline-start: 2px solid currentColor; margin-inline: 0; padding-inline-start: .75em; }
+.sa-router-memory { font-size: .85rem; margin-block: .25rem; }
+.sa-router-memory summary { cursor: pointer; }
+.sa-router-memory label, .sa-router-memory input { display: block; }
+.sa-router-memory button { margin: .25rem .35rem .25rem 0; }
+
 .sa-row--user .sa-bubble {
   max-width: 60%;
 }
