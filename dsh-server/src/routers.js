@@ -1,20 +1,13 @@
 /**
- * Router database from the OpenWrt Table of Hardware CSV (3159 devices).
+ * Router database from the OpenWrt ToH performance dump (`data/toh.json`).
  *
- * The CSV has Brand, Model, Version, CPU, Cores, MHz, Flash, RAM, 2.4/5/6 GHz bands and links.
- * It says nothing about Ethernet port speed, so port verdicts stay a small curated map; the CSV
- * answers "is this a real model, what revision, what Wi-Fi, how much RAM/CPU".
+ * Unlike the plain ToH CSV it also carries Ethernet port classes (100M, 1G, 2.5G, 5G, 10G),
+ * SFP ports and the Wi-Fi standards per band — exactly what a tariff compatibility verdict needs.
  */
 import { readFile } from "node:fs/promises";
+import { gunzipSync } from "node:zlib";
 
 let routers = [];
-
-/** Curated port speeds for models we actually see in the demo. */
-const PORTS_MBPS = [
-  [/archer c6\b|archer c6u|ec220|ec220-g5/, 100],
-  [/keenetic giga|kn-1010|rt-ax53u|rt-ax58u/, 1000],
-  [/skynet/, 1000],
-];
 
 export const SKYNET_ROUTER = {
   model: "Роутер SkyNet",
@@ -32,75 +25,79 @@ const norm = (value) =>
     .replace(/[^a-zа-я0-9]+/gi, " ")
     .trim();
 
-function parseCsv(text) {
-  const rows = [];
-  let row = [];
-  let field = "";
-  let quoted = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (quoted) {
-      if (char === '"' && text[index + 1] === '"') {
-        field += '"';
-        index += 1;
-      } else if (char === '"') {
-        quoted = false;
-      } else {
-        field += char;
-      }
-      continue;
-    }
-    if (char === '"') {
-      quoted = true;
-    } else if (char === ",") {
-      row.push(field);
-      field = "";
-    } else if (char === "\n") {
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = "";
-    } else if (char !== "\r") {
-      field += char;
-    }
-  }
-  if (field || row.length) {
-    row.push(field);
-    rows.push(row);
-  }
-  return rows;
-}
+const PORT_CLASSES = [
+  ["ethernet100mports", 100],
+  ["ethernet1gports", 1000],
+  ["ethernet2_5gports", 2500],
+  ["ethernet5gports", 5000],
+  ["ethernet10gports", 10000],
+];
 
-const firstOf = (value) => {
-  try {
-    const parsed = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter(Boolean).join(", ") : String(parsed);
-  } catch {
-    return value === "-" || value === "" ? "" : value;
-  }
+const count = (value) => {
+  const parsed = Number.parseInt(String(value ?? "").trim(), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 };
 
+const bandsOf = (row, idx) => ({
+  band24: String(row[idx.get("wlan24ghz")] ?? "").trim(),
+  band5: String(row[idx.get("wlan50ghz")] ?? "").trim(),
+  band6: String(row[idx.get("wlan60ghz")] ?? "").trim(),
+  band60: String(row[idx.get("wlan600ghz")] ?? "").trim(),
+});
+
+function wifiOf(bands) {
+  const all = `${bands.band24} ${bands.band5} ${bands.band6}`;
+  if (/\bax\b|be\b/.test(all) && bands.band6 && bands.band6 !== "-") return { generation: "Wi-Fi 6E", peak: 2400 };
+  if (/\bax\b|be\b/.test(all)) return { generation: "Wi-Fi 6", peak: 1200 };
+  if (/\bac\b/.test(all)) return { generation: "Wi-Fi 5", peak: 867 };
+  if (/\bn\b/.test(all)) return { generation: "Wi-Fi 4", peak: 300 };
+  return { generation: null, peak: null };
+}
+
 export async function loadRouters(file) {
-  const rows = parseCsv(await readFile(file, "utf8"));
-  const [header, ...body] = rows;
-  const column = Object.fromEntries(header.map((name, index) => [name, index]));
-  routers = body
-    .filter((row) => row[column.Model])
-    .map((row) => ({
-      brand: row[column.Brand] ?? "",
-      model: row[column.Model] ?? "",
-      version: firstOf(row[column.Version]),
-      cpu: row[column.CPU] ?? "",
-      cores: row[column.Cores] ?? "",
-      mhz: row[column.MHz] ?? "",
-      flash: firstOf(row[column.Flash]),
-      ram: firstOf(row[column.RAM]),
-      band24: row[column["2.4 GHz"]] ?? "",
-      band5: row[column["5.0 GHz"]] ?? "",
-      band6: row[column["6.0 GHz"]] ?? "",
-      page: row[column.Page] ?? "",
-      key: norm(`${row[column.Brand]} ${row[column.Model]}`),
-    }));
+  const raw = await readFile(file);
+  const text = file.endsWith(".gz") ? gunzipSync(raw).toString("utf8") : raw.toString("utf8");
+  const dump = JSON.parse(text);
+  const idx = new Map(dump.columns.map((name, position) => [name, position]));
+  routers = dump.entries
+    .map((row) => {
+      const model = String(row[idx.get("model")] ?? "").trim();
+      if (!model) return null;
+      const brand = String(row[idx.get("brand")] ?? "").trim();
+      const bands = bandsOf(row, idx);
+      const wifi = wifiOf(bands);
+      const ports = {};
+      let maxPort = 0;
+      let total = 0;
+      for (const [column, mbps] of PORT_CLASSES) {
+        const n = count(row[idx.get(column)]);
+        if (n > 0) {
+          ports[mbps] = n;
+          total += n;
+          maxPort = Math.max(maxPort, mbps);
+        }
+      }
+      return {
+        brand,
+        model,
+        version: String(row[idx.get("version")] ?? "").trim(),
+        cpu: String(row[idx.get("cpu")] ?? "").trim(),
+        cores: String(row[idx.get("cpucores")] ?? "").trim(),
+        mhz: String(row[idx.get("cpumhz")] ?? "").trim(),
+        ram: String(row[idx.get("rammb")] ?? "").trim(),
+        flash: String(row[idx.get("flashmb")] ?? "").trim(),
+        switch: String(row[idx.get("switch")] ?? "").trim(),
+        bands,
+        wifi_generation: wifi.generation,
+        wifi_peak_mbps: wifi.peak,
+        ports,
+        port_count: total,
+        max_port_mbps: maxPort,
+        page: String(row[idx.get("devicepage")] ?? "").trim(),
+        key: norm(`${brand} ${model}`),
+      };
+    })
+    .filter(Boolean);
   return routers.length;
 }
 
@@ -117,7 +114,6 @@ export function findRouter(query) {
   if (suffix) return suffix;
   const includes = routers.find((item) => item.key.includes(needle));
   if (includes) return includes;
-  // "Archer C6" -> key "tp link archer c6u v1": try the first meaningful tokens.
   const tokens = needle.split(" ").filter((token) => token.length > 2);
   if (tokens.length >= 2) {
     const loose = routers.find((item) => tokens.every((token) => item.key.includes(token)));
@@ -126,11 +122,13 @@ export function findRouter(query) {
   return null;
 }
 
-function portsFor(name) {
-  const value = norm(name);
-  for (const [pattern, mbps] of PORTS_MBPS) if (pattern.test(value)) return mbps;
-  return null;
-}
+const portSummary = (ports) => {
+  const names = { 100: "100 Мбит", 1000: "1 Гбит", 2500: "2,5 Гбит", 5000: "5 Гбит", 10000: "10 Гбит" };
+  return Object.entries(ports)
+    .sort((a, b) => Number(b[0]) - Number(a[0]))
+    .map(([mbps, n]) => `${n}×${names[mbps]}`)
+    .join(", ");
+};
 
 export function verdictFor({ model, tariff_id, tariffs }) {
   const found = findRouter(model);
@@ -138,26 +136,37 @@ export function verdictFor({ model, tariff_id, tariffs }) {
     return { model, verdict: "unknown", reason: "модель не найдена в базе OpenWrt", skynet_router: SKYNET_ROUTER };
   }
   const tariff = tariffs.find((item) => item.id === tariff_id);
-  const ports = portsFor(`${found.brand} ${found.model}`) ?? portsFor(model);
-  const bands = [found.band24, found.band5, found.band6].filter(Boolean).join(", ");
-  const wifi = found.band6 ? "Wi-Fi 6" : found.band5 ? "Wi-Fi 5" : "Wi-Fi 4";
   const base = {
     model: `${found.brand} ${found.model}`.trim(),
     version: found.version || null,
     cpu: found.cpu || null,
     ram_mb: found.ram || null,
-    bands,
-    wifi,
-    ports_mbps: ports,
+    switch: found.switch || null,
+    bands: found.bands,
+    wifi: found.wifi_generation,
+    wifi_peak_mbps: found.wifi_peak_mbps,
+    wifi_peak_is_estimate: found.wifi_peak_mbps !== null,
+    ports: found.ports,
+    ports_summary: portSummary(found.ports),
+    max_port_mbps: found.max_port_mbps || null,
     openwrt: Boolean(found.page),
     tariff_id: tariff?.id ?? null,
     skynet_router: SKYNET_ROUTER,
   };
-  if (tariff && ports && tariff.mbps > ports) {
-    return { ...base, verdict: "limited", reason: `порты ${ports} Мбит ограничат тариф ${tariff.mbps} Мбит` };
+  if (!found.max_port_mbps) {
+    return { ...base, verdict: "unknown", reason: "в базе нет скорости Ethernet-портов для этой модели" };
   }
-  if (tariff && !ports) {
-    return { ...base, verdict: "ok", reason: "модель есть в базе, но скорость портов нужно уточнить у пользователя" };
+  if (tariff && tariff.mbps > found.max_port_mbps) {
+    return {
+      ...base,
+      verdict: "limited",
+      reason: `порты до ${found.max_port_mbps} Мбит ограничат тариф ${tariff.mbps} Мбит`,
+    };
   }
-  return { ...base, verdict: "ok", reason: null };
+  const wifiCapped = tariff && found.wifi_peak_mbps && tariff.mbps > found.wifi_peak_mbps;
+  return {
+    ...base,
+    verdict: "ok",
+    reason: wifiCapped ? `порты подходят, но Wi-Fi класса ${found.wifi_generation} ограничит скорость около ${found.wifi_peak_mbps} Мбит` : null,
+  };
 }

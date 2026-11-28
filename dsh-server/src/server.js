@@ -526,7 +526,10 @@ const writerLock = lockOutageWriter(join(dirname(OUTAGES_FILE), 'outage-writer.s
 const reports = incidentReports(join(dirname(OUTAGES_FILE), 'incident-reports.sqlite'));
 await loadOutages(OUTAGES_FILE);
 await loadSignals(SIGNALS_FILE);
-const routerRows = await loadRouters(join(ROOT, "data", "routers.csv"));
+const routerPath = ["toh.json", "toh.json.gz", "routers.csv"]
+  .map((name) => join(ROOT, "data", name))
+  .find((path) => existsSync(path));
+const routerRows = routerPath ? await loadRouters(routerPath) : 0;
 const coveragePath = ["coverage.json", "coverage.json.gz"]
   .map((name) => join(ROOT, "data", name))
   .find((path) => existsSync(path));
