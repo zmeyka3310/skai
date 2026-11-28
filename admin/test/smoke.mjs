@@ -24,7 +24,7 @@ const port = () => new Promise((resolve, reject) => {
   server.on('error', reject)
 })
 const run = (path, env) => {
-  const child = spawn(process.execPath, [resolve(project, path)], { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [resolve(project, path)], { env: { PATH: process.env.PATH, SKAI_COVERAGE_FILE: join(temp, 'coverage.json'), ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', data => { output += data })
   child.stderr.on('data', data => { output += data })
@@ -64,6 +64,8 @@ try {
   await writeFile(bin, `#!/bin/sh\nexec '${process.execPath}' '${join(project, 'test/fake-dsh.mjs')}'\n`, { mode: 0o700 })
   const deskSocket = join(temp, 'desk.sock')
   await mkdir(join(temp, 'state'))
+  // Keep the CRM/signal fixtures stable while exercising promotion for an additional catalog building.
+  await writeFile(join(temp, 'coverage.json'), JSON.stringify({ districts: [{ name: 'Тестовый', quarters: [{ name: 'А', houses: [{ street: 'Тестовая улица', house: '1', status: 'connected' }] }] }] }))
   const legacyWindow = { address_key: 'невский пр|28', from: '2000-01-01T01:00:00Z', until: '2000-01-01T02:00:00Z' }
   await writeFile(join(temp, 'state/outages.json'), JSON.stringify([legacyWindow, { ...legacyWindow, address_key: 'PRIVATE_MARKER' }, { ...legacyWindow, from: 'PRIVATE_MARKER' }]))
   const startDsh = (port = dshPort) => run('../dsh-server/src/server.js', { SKAI_INCIDENT_SOCKET: deskSocket, PORT: String(port), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
@@ -96,7 +98,8 @@ try {
   const headers = { cookie: cookie.split(';')[0] }
   const upgradeDesk = await (await fetch(`${api}/incidents`, { headers })).json()
   assert.doesNotMatch(JSON.stringify(upgradeDesk), /PRIVATE_MARKER/)
-  assert.deepEqual(upgradeDesk.outages, [{ ...legacyWindow, from: new Date(legacyWindow.from).toISOString(), until: new Date(legacyWindow.until).toISOString(), active: false }])
+  assert.match(upgradeDesk.outages[0].id, /^legacy_/)
+  assert.deepEqual(upgradeDesk.outages.map(({ id, ...row }) => row), [{ ...legacyWindow, from: new Date(legacyWindow.from).toISOString(), until: new Date(legacyWindow.until).toISOString(), active: false }])
   const updates = `${api.replace('http:', 'ws:')}/updates`
   async function deniedUpgrade(headers, status, endpoint = updates) {
     const result = await new Promise((resolve, reject) => {
@@ -192,9 +195,10 @@ try {
     await pageView.getByRole('button', { name: 'Инциденты', exact: true }).click()
     await pageView.getByRole('heading', { name: 'Сообщения от агента' }).waitFor()
     await pageView.getByLabel('Дом', { exact: true }).selectOption('лиговский пр|100')
-    await pageView.getByLabel('Окончание (МСК)').fill(new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 16))
     await pageView.getByRole('button', { name: 'Опубликовать аварию' }).click()
     await pageView.getByText(/Авария подтверждена: Лиговский/).waitFor()
+    await pageView.getByRole('button', { name: 'Завершить аварию' }).click()
+    await pageView.getByText(/Авария завершена: Лиговский/).waitFor()
     await pageView.getByRole('button', { name: 'Заявки и визиты', exact: true }).click()
     await pageView.getByRole('heading', { name: 'Заявки на подключение и визиты мастера' }).waitFor()
     assert.ok(await pageView.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
@@ -458,22 +462,40 @@ try {
   }
   const facts = async (street = 'Невский', house = '28') => (await (await fetch(`${dsh}/v1/facts/address?${new URLSearchParams({ street, house })}`)).json()).outage
   const submit = (body, source = origin) => fetch(`${api}/incidents`, { method: 'POST', headers: { ...staffHeaders, origin: source, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  const input = { address_key: 'невский пр|28', until: new Date(Date.now() + 3600000).toISOString() }
+  const input = { action: 'create', address_key: 'невский пр|28' }
   assert.equal((await submit(input, 'http://other.example')).status, 403)
   assert.equal((await submit({ ...input, address_key: 'unknown' })).status, 400)
   assert.equal((await submit({ ...input, until: new Date(0).toISOString() })).status, 400)
   assert.equal((await transport('VOICE', 901n, 'TEST_INCIDENT')).status, 200)
   const [report] = (await readDesk()).reports
-  assert.equal(report.address_key, input.address_key); assert.equal(report.symptom, 'offline'); assert.equal(report.severity, 'high')
-  assert.equal(await facts(), null)
+  const reportedFacts = () => facts('Тестовая улица', '1')
+  assert.equal(report.address_key, 'тестовая ул|1'); assert.equal(report.symptom, 'offline'); assert.equal(report.severity, 'high')
+  assert.equal(await reportedFacts(), null)
+  const promote = { action: 'promote', report_id: report.id }
+  assert.equal((await submit({ ...promote, report_id: 'missing' })).status, 404)
   // Persistence failure must not publish the outage to the running agent.
   const scratch = join(temp, 'state/outages.json.tmp')
   await mkdir(scratch)
-  assert.equal((await submit(input)).status, 503)
-  assert.equal(await facts(), null)
+  assert.equal((await submit(promote)).status, 503)
+  assert.equal(await reportedFacts(), null)
+  assert.equal((await readDesk()).reports[0].incident_id, null)
   await rm(scratch, { recursive: true })
   assert.equal((await submit(input)).status, 201)
-  assert.equal((await facts()).until, input.until)
+  assert.equal((await facts()).until, null)
+  assert.equal((await submit(input)).status, 409)
+  if (pageView) {
+    await pageView.goto(`${origin}/admin/`)
+    await pageView.context().addCookies([{ name: 'skai_admin_session', value: staffHeaders.cookie.split('=')[1], domain: '127.0.0.1', path: '/admin' }])
+    await pageView.reload()
+    await pageView.getByRole('button', { name: 'Инциденты', exact: true }).click()
+    await pageView.getByRole('button', { name: 'Подтвердить по сообщению' }).click()
+    await pageView.getByText('Связано с аварией', { exact: true }).waitFor()
+  } else assert.equal((await submit(promote)).status, 201)
+  const id = (await readDesk()).reports[0].incident_id
+  assert.ok(id)
+  assert.equal((await reportedFacts()).eta_known, false)
+  assert.equal((await readDesk()).reports[0].incident_id, id)
+  assert.equal((await submit(promote)).status, 200)
   assert.equal(await facts('улица Ленина', '5'), null)
   const contender = startDsh(await port())
   assert.deepEqual(await once(contender, 'exit', { signal: AbortSignal.timeout(5000) }), [1, null])
@@ -481,14 +503,22 @@ try {
   assert.equal((await readDesk()).reports[0].id, report.id)
   primary.kill('SIGKILL'); await once(primary, 'exit') // crash leaves a stale socket; the OS releases the state lock
   startDsh(); await wait(`${dsh}/v1/ops/outages`)
-  assert.equal((await facts()).until, input.until)
+  assert.equal((await facts()).until, null)
+  assert.equal((await reportedFacts()).until, null)
   const afterRestart = await readDesk()
   assert.equal(afterRestart.reports[0].id, report.id)
   assert.ok(afterRestart.outages.some(o => o.address_key === input.address_key && o.active))
-  const past = { street: 'Невский', house: '28', from: new Date(0), until: new Date(1000) }
-  assert.equal((await fetch(`${dsh}/v1/ops/outages`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(past) })).status, 200)
-  assert.equal(await facts(), null)
-  console.log('Incident desk passed: agent report, staff publication, failed write, address lookup, expiry and restart.')
+  const before = Date.now()
+  assert.equal((await submit({ action: 'finish', id })).status, 200)
+  const finished = (await readDesk()).outages.find(o => o.id === id)
+  assert.equal(finished.active, false)
+  assert.ok(Date.parse(finished.until) >= before && Date.parse(finished.until) <= Date.now())
+  assert.equal(await reportedFacts(), null)
+  assert.equal((await submit(promote)).status, 200)
+  assert.equal((await submit({ action: 'finish', id })).status, 409)
+  assert.equal(await reportedFacts(), null)
+  assert.ok(await facts()) // finishing a different building does not clear its incident
+  console.log('Incident desk passed: open-ended creation, explicit promotion, failed write, completion and restart.')
   console.log('Admin smoke passed: live archive writes, demo/staff isolation, dialogue outcomes, network signals, and logout.')
 } catch (error) {
   for (const child of children) console.error(child.logs())

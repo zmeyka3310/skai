@@ -144,12 +144,11 @@ export function aggregate(data, { range, channel, now, demo = false, sources = {
   const outages = array(data.outages).flatMap(row => {
     const key = address(row?.address)
     const from = timestamp(row?.from), until = timestamp(row?.until)
-    if (!key || from === null || until === null || until <= from || until <= start) return []
+    if (!key || from === null || (row.until !== null && (until === null || until < from || until <= start))) return []
     changesAt(from)
-    changesAt(until)
-    changesAt(until + duration)
-    return [{ address: key, from: iso(from), until: iso(until), etaKnown: row.etaKnown === true,
-      status: now < from ? 'scheduled' : now < until ? 'active' : 'ended' }]
+    if (until !== null) { changesAt(until); changesAt(until + duration) }
+    return [{ address: key, from: iso(from), until: until === null ? null : iso(until), etaKnown: until !== null && row.etaKnown === true,
+      status: now < from ? 'scheduled' : until === null || now < until ? 'active' : 'ended' }]
   })
   const latestDemo = timestamp(data.demoAlert?.at)
   if (demo && latestDemo !== null && address(data.demoAlert.address)) {
