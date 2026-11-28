@@ -13,10 +13,10 @@ const props = defineProps({
 })
 
 /* Два источника данных при одном и том же интерфейсе:
- *  - demo — прежний виджет на локальном сценарии (карточки, чипы, форма);
- *  - live — тот же интерфейс поверх существующего middleware (текст).
- * Режим задаётся window.__SKAI.mode или data-mode на теге скрипта. */
-const mode = props.config.mode === 'live' ? 'live' : 'demo'
+ *  - live (по умолчанию) — реальный API middleware: whoami / history / sendMessage;
+ *  - demo — прежний сценарий на локальных фикстурах (карточки, чипы, форма),
+ *    включается явно: window.__SKAI.mode = 'demo' или data-mode="demo". */
+const mode = props.config.mode === 'demo' ? 'demo' : 'live'
 const isLive = mode === 'live'
 const transport = isLive ? createHttpTransport({ apiBase: props.config.apiBase || '/api' }) : null
 const operatorHref = props.config.operatorHref || texts.operator.href

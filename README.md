@@ -13,9 +13,18 @@
 ## Статус
 
 Требования зафиксированы (Phase 1). Реализовано: `middleware/` — стена и транспорт
-`entities.proto`; `client/` — встраиваемый виджет чата (задача
-[T-001-client-widget](tasks/T-001-client-widget/card.md)). Локальное демо без сети и
-ключей моделей — [client/README.md](client/README.md#демо-стенд).
+`entities.proto`; `client/` — встраиваемый виджет чата, по умолчанию работающий с этим
+API (задача [T-001-client-widget](tasks/T-001-client-widget/card.md), слита в `main`).
+
+Демо локально, без сети и ключей моделей:
+
+```sh
+cd middleware && npm ci && npm run build && cd ..
+cd client && npm ci && npm run build && npm run demo
+```
+
+Скрипт напечатает URL: страница SkyNet с виджетом; диалог ходит в middleware по `/api`.
+Подробности — [client/README.md](client/README.md#демо-стенд).
 
 ## Документы
 

@@ -5,7 +5,7 @@
  */
 export default {
   header: {
-    title: 'Помощник SkyNet',
+    title: 'Помощник СкайНэт',
     statusIdle: 'на связи',
     statusThinking: 'думает…',
     statusBoot: 'подключается…',

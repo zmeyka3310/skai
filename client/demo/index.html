@@ -123,10 +123,11 @@
 
     <script>
       // Конфигурация виджета: адрес сервиса и режим данных.
-      // demo — прежний сценарий с карточками, live — он же поверх middleware (?live=1).
+      // live (по умолчанию) — диалог с API middleware по /api;
+      // ?demo=1 — тот же интерфейс на локальном сценарии, без сети.
       window.__SKAI = {
         apiBase: '/api',
-        mode: new URLSearchParams(location.search).has('live') ? 'live' : 'demo',
+        mode: new URLSearchParams(location.search).has('demo') ? 'demo' : 'live',
       };
     </script>
     <script defer src="/inject.js"></script>
