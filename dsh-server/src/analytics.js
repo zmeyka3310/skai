@@ -37,7 +37,7 @@ export function analyticsWriter(dir, { demo = false, clock = () => new Date(), o
     turn(row) {
       const kind = pick(row.kind, ["agent", "voice_agent", "canned", "end", "voice_end", "end_guard", "rejected", "handoff", "voice_handoff_ask", "voice_handoff", "voice_greeting"]);
       if (!kind) return;
-      return event({ type: "turn", channel: kind.startsWith("voice_") ? "voice" : "chat", kind,
+      return event({ type: "turn", channel: row.channel === "voice" || kind.startsWith("voice_") ? "voice" : "chat", kind,
         category: pick(row.category, categories), intent: pick(row.intent, intents),
         degraded: row.degraded === true, deciderMs: timings(row.deciderMs), agentMs: timings(row.agentMs),
         outcome: pick(row.outcome, ["error", "empty"]),

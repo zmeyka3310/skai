@@ -190,7 +190,7 @@ export function demoServer({ origin, basePath = '', middlewareUrl, voiceUrl, voi
           const input = prefix + value.text.trim();
           log('agent_input', input, { interrupt_context: prefix || null });
           const sent = await request(`${middleware}/sendMessage`, {
-            method: 'POST', headers: { 'Content-Type': pb, Accept: pb, Cookie: call.cookie },
+            method: 'POST', headers: { 'Content-Type': pb, Accept: pb, Cookie: call.cookie, 'X-Skai-Channel': 'voice' },
             body: message.encode({ text: input, client: true }).finish(),
           }, [callSignal], 175_000);
           if ([401, 422, 429, 504].includes(sent.status)) {

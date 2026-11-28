@@ -123,7 +123,7 @@ async function serialTurn(key, run) {
   finally { if (pendingTurns.get(key) === task) pendingTurns.delete(key); }
 }
 
-async function trackDialogue(session, channel, text, category, run, tools) {
+async function trackDialogue(session, channel, text, category, run, tools, reportingChannel = channel) {
   const now = Date.now();
   if (!session.dialogue || now - session.dialogue.last >= dialogueGap) {
     session.dialogue = { id: randomUUID(), outcome: "unknown", pendingReport: false, reported: false, last: now };
@@ -132,7 +132,7 @@ async function trackDialogue(session, channel, text, category, run, tools) {
   dialogue.last = now;
   if (!dialogue.reported && (channel === "voice" || category === "TECH_SUPPORT") && looksLikeProblem(text)) dialogue.pendingReport = true;
   if (dialogue.pendingReport) dialogue.reportAddress = updateReportAddress(dialogue.reportAddress, text);
-  return analyticsTurn.run({ dialogue, channel, tools }, async () => {
+  return analyticsTurn.run({ dialogue, channel, reportingChannel, tools }, async () => {
     try {
       const turn = await run();
       if (turn.status !== 200) return turn;
@@ -141,12 +141,12 @@ async function trackDialogue(session, channel, text, category, run, tools) {
       else if (dialogue.outcome !== "success" && dialogue.outcome !== "handoff" && (kind === "agent" || (kind === "canned" && turn.body.intent !== "smalltalk"))) {
         dialogue.outcome = turn.body.failed ? "failure" : "unknown";
       }
-      await analytics.dialogue(dialogue.id, channel, dialogue.outcome);
+      await analytics.dialogue(dialogue.id, reportingChannel, dialogue.outcome);
       if ((kind === "end" || (channel === "voice" && kind === "handoff")) && session.dialogue === dialogue) session.dialogue = null;
       return turn;
     } catch (error) {
       if (dialogue.outcome !== "success" && dialogue.outcome !== "handoff") dialogue.outcome = "failure";
-      await analytics.dialogue(dialogue.id, channel, dialogue.outcome);
+      await analytics.dialogue(dialogue.id, reportingChannel, dialogue.outcome);
       throw error;
     }
   });
@@ -202,7 +202,7 @@ const byUid = (uid) => {
 async function audit(record, outcome = null) {
   await mkdir(VAR, { recursive: true });
   await appendFile(join(VAR, "audit.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...record })}\n`);
-  await analytics.turn({ ...record, outcome });
+  await analytics.turn({ ...record, outcome, channel: analyticsTurn.getStore()?.reportingChannel });
 }
 
 function cannedFor(mode, intent, text) {
@@ -310,7 +310,7 @@ async function handleMessage({ uid, category, text, image, media }) {
   if (category === "HUMAN") {
     await mkdir(VAR, { recursive: true });
     await appendFile(join(VAR, "crm.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), uid, text })}\n`);
-    await analytics.crm("chat");
+    await analytics.crm(analyticsTurn.getStore()?.reportingChannel ?? "chat");
     byUid(uid).history.push({ text, client: true }, { text: "Зову человека.", client: false });
     await audit({ kind: "handoff", uid, category });
     return { status: 200, body: { kind: "handoff", text: "Зову человека.", category } };
@@ -655,13 +655,14 @@ const server = createServer(async (request, response) => {
         if (status !== 200) return response.writeHead(status).end();
         return protobuf(response, 200, encodeIngressMessage({ text: demoReply, client: false }));
       }
+      const reportingChannel = request.headers["x-skai-channel"] === "voice" ? "voice" : "chat";
       const result = await serialTurn(`chat:${dshMessage.uid}`, () => trackDialogue(byUid(dshMessage.uid), "chat", text, category, () => handleMessage({
         uid: dshMessage.uid.toString(),
         category,
         text,
         image: dshMessage.message.media?.toString("base64"),
         media: dshMessage.message.media,
-      }), tools)).finally(() => {
+      }), tools, reportingChannel)).finally(() => {
         if (tools.length && demoArchiveDir) response.setHeader("X-Skai-Tools", tools.join(","));
       });
       if (result.status !== 200) {
@@ -674,7 +675,7 @@ const server = createServer(async (request, response) => {
         category: CATEGORY[dshMessage.category],
         ...(lastTurns.get(String(dshMessage.uid)) ?? {}),
       };
-      await writeStaffArchive({ channel: "chat", uid: dshMessage.uid, input: text, reply: result.body.text, tools });
+      await writeStaffArchive({ channel: reportingChannel, uid: dshMessage.uid, input: text, reply: result.body.text, tools });
       return protobuf(response, 200, encodeIngressMessage({ text: result.body.text, client: false }));
     }
     response.writeHead(404).end();

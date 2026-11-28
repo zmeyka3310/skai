@@ -9,6 +9,7 @@ interface SendMessage {
   message: IngressMessage;
   category: Exclude<Category, 'ABUSE'>;
   uid: string;
+  channel?: 'chat' | 'voice';
 }
 
 async function requestDsh(path: 'history' | 'sendMessage', uid: string, debug: Debug, body?: SendMessage) {
@@ -37,6 +38,7 @@ async function requestDsh(path: 'history' | 'sendMessage', uid: string, debug: D
   const serviceToken = process.env.DSH_API_TOKEN;
   const headers: Record<string, string> = { accept: protobufContentType };
   if (body) headers['content-type'] = protobufContentType;
+  if (body?.channel === 'voice') headers['x-skai-channel'] = 'voice';
   if (serviceToken) headers.authorization = `Bearer ${serviceToken}`;
   const started = performance.now();
   debug('dsh.start', { operation: path, timeoutMs: timeout });

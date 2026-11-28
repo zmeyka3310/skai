@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import protobuf from 'protobufjs';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { aggregate } from '../../admin/server/utils/insights.mjs';
 
 async function listen(handler) {
   const server = createServer(handler);
@@ -275,4 +276,69 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
   assert.equal((await readFile(join(archive, files[0]), 'utf8')).trimEnd().split('\n').length, rows.length);
   await stop();
   assert.deepEqual(debugLines(), []);
+});
+
+test('browser voice marker changes admin metrics and archives, not the reply path', { timeout: 15_000 }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'skai-voice-count-'));
+  const children = [];
+  t.after(async () => {
+    for (const { child, done } of children) { child.kill(); await done; }
+    await rm(dir, { recursive: true, force: true });
+  });
+  function start(bin, script, env) {
+    const child = spawn(bin, [fileURLToPath(new URL(script, import.meta.url))], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    children.push({ child, done: once(child, 'exit') });
+    return child;
+  }
+  const analytics = join(dir, 'analytics');
+  const archive = join(dir, 'archive');
+  const dshPort = await listen();
+  const portForDsh = dshPort.server.address().port;
+  await close(dshPort.server);
+  const dsh = start(process.execPath, '../../dsh-server/src/server.js', {
+    PORT: String(portForDsh), SKAI_VAR_DIR: dir, SKAI_DSH_HOME: dir, AGENT_CWD: dir, DSH_BIN: join(dir, 'no-runtime'), SKAI_ANALYTICS_DIR: analytics,
+  });
+  const dshBase = await new Promise((resolve, reject) => {
+    let output = '';
+    dsh.stderr.on('data', (chunk) => {
+      output += chunk;
+      const address = output.match(/skai dsh-server on (http:\/\/127\.0\.0\.1:[1-9]\d*)\n/u)?.[1];
+      if (address) resolve(address);
+    });
+    dsh.once('exit', () => reject(new Error(output)));
+  });
+  const reserved = await listen();
+  const base = reserved.url;
+  const port = reserved.server.address().port;
+  await close(reserved.server);
+  const app = start('bun', '../.output/server/index.mjs', {
+    PATH: process.env.PATH, NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port), MIDDLEWARE_SESSION_DIR: join(dir, 'sessions'),
+    DSH_BASE_URL: dshBase, SKAI_DEMO_CHAT_ARCHIVE: '1', SKAI_DEMO_CONVERSATIONS_DIR: archive,
+  });
+  let ready = false;
+  for (let i = 0; i < 100 && app.exitCode === null; i++) {
+    try { ready = (await fetch(`${base}/history`)).status === 401; } catch { /* Starting. */ }
+    if (ready) break;
+    await delay(20);
+  }
+  assert.ok(ready);
+  for (const channel of ['voice', undefined]) {
+    const session = await fetch(`${base}/whoami`);
+    const cookie = session.headers.get('set-cookie').split(';')[0];
+    const response = await fetch(`${base}/sendMessage`, {
+      method: 'POST', headers: { cookie, 'content-type': pb, ...(channel ? { 'x-skai-channel': channel } : {}) },
+      body: encode('IngressMessage', { text: 'Привет', client: true }),
+    });
+    assert.equal(response.status, 200);
+    assert.match(decode('IngressMessage', Buffer.from(await response.arrayBuffer())).text, /^Здравствуйте/u);
+  }
+  const events = (await readFile(join(analytics, 'events.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+  for (const type of ['turn', 'dialogue']) {
+    assert.deepEqual(events.filter((row) => row.type === type).map((row) => row.channel), ['voice', 'chat']);
+  }
+  const now = Date.now();
+  const dashboard = aggregate({ events, outages: [], signals: [] }, { range: '24h', channel: 'all', now });
+  assert.equal(dashboard.dialogueActivity.reduce((sum, row) => sum + row.voice, 0), 1);
+  assert.equal(dashboard.dialogueActivity.reduce((sum, row) => sum + row.chat, 0), 1);
+  assert.deepEqual((await readdir(archive)).sort().map((name) => name.split('-')[0]), ['chat', 'voice']);
 });
