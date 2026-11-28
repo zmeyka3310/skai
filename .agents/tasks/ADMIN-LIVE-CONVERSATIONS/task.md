@@ -1,6 +1,6 @@
 # ADMIN-LIVE-CONVERSATIONS
 
-- Owner: current agent; isolated branch `admin-live-conversations`; awaiting external review.
+- Owner: current agent; isolated branch `admin-live-conversations`; approved for merge.
 - Scope: `docs/17-ADMIN.md`, `admin/server/utils/{admin-auth,insights-watcher}.ts`, `admin/server/plugins/updates.ts`, `admin/app/app.vue`, `admin/app/components/ConversationPanel.vue`, admin smoke tests and this task's records.
 - Acceptance: native file events for completed or appended chat/voice archive rows drive a coalesced `conversations-changed` signal on the existing socket. Archive selection and staff restrictions match the HTTP archive, with no paths, IDs or contents on the socket. Reconnect reloads current data. The list and open transcript update automatically while viewing the latest page of turns, without polling or interrupting older-message browsing. Manual refresh remains available. Verify demo/staff isolation, new threads, live appends and reconnect in the built admin.
 - Additional requested scope: `admin/app/components/ActivityChart.vue`, `admin/server/utils/insights.mjs`, and `admin/test/insights.test.mjs`. The Overview dialogue chart uses a rolling hour with five-minute buckets and respects the channel filter; the reporting period still controls other metrics.
