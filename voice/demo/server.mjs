@@ -19,6 +19,7 @@ const assets = new Map(await Promise.all([
   ['/visual.mjs', 'visual.mjs', 'text/javascript; charset=utf-8'],
   ['/capture.mjs', 'capture.mjs', 'text/javascript; charset=utf-8'],
   ['/audio.mjs', 'audio.mjs', 'text/javascript; charset=utf-8'],
+  ['/wait.wav', '58686__arioke__kalimba-lam07g3-nailmed.wav', 'audio/wav'],
   ['/detector.mjs', 'detector.mjs', 'text/javascript; charset=utf-8'],
   ['/turns.mjs', 'turns.mjs', 'text/javascript; charset=utf-8'],
 ].map(async ([path, name, type]) => [path, { type, body: await readFile(new URL(`./public/${name}`, import.meta.url)) }])));

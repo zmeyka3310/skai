@@ -4,6 +4,8 @@ A local Russian-language call simulator, not telephony and not part of the produ
 
 ## Run a call
 
+When a question is sent, the browser plays a quiet kalimba note once while waiting. It does not loop during a long wait and stops when you speak again, the reply is ready, or the call ends. The cue is the supplied recording [“Kalimba Lam07(G3) Nail(Med).wav” by arioke](https://freesound.org/people/arioke/sounds/58686/), bundled unchanged and played locally at reduced volume. The recording is licensed under [CC Sampling Plus 1.0](https://creativecommons.org/licenses/sampling+/1.0/); unchanged copies are for noncommercial use, with restrictions on promotional use.
+
 The dark call stage takes its palette from SkyNet: lime on charcoal with soft white text. Lime marks the start action and caller input; the idle orb combines it with deep jade and pearl. Connecting draws an aperture; listening sends out a scan. Caller speech opens a lime spectrum. While Skai thinks, gold spiral arms sweep inward even in silence. Synthesis gathers cool pearl threads around the core; actual playback opens them into a wide ribbon with a live spectral outline. The two voice scenes use locally measured volume and frequency bands from the microphone or the reply, respectively. Animations follow turn events without delaying playback. Reduced motion or unavailable WebGL leaves a still illustration and the same call controls.
 
 1. Set `OPENROUTER_API_KEY` in the **repository-root** `.env`. Prefer a dedicated OpenRouter key with a low spend limit. Compose gives only that secret to the voice container; do not copy the root env file into an image.

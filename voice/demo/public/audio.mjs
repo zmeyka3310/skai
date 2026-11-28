@@ -1,3 +1,43 @@
+// The wait cue is a local recording, independent of both the mic and reply analyser.
+export function waitCue(ctx, signal) {
+  const sample = fetch('/wait.wav', { signal }).then(async (response) => {
+    if (response.ok) return ctx.decodeAudioData(await response.arrayBuffer());
+  }).catch(() => null);
+  let version = 0;
+  let active;
+  function stop() {
+    version++; // Invalidate playback even if the sample is still decoding.
+    if (!active) return;
+    const { source, gain } = active;
+    active = undefined;
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(0, now + .015);
+    source.stop(now + .015);
+  }
+  signal.addEventListener('abort', stop, { once: true });
+  return {
+    play() {
+      stop();
+      const ticket = version;
+      void sample.then((buffer) => {
+        if (!buffer || signal.aborted || ticket !== version || ctx.state !== 'running') return;
+        const source = ctx.createBufferSource(), gain = ctx.createGain();
+        source.buffer = buffer;
+        gain.gain.value = .22;
+        source.connect(gain).connect(ctx.destination);
+        source.onended = () => {
+          source.disconnect(); gain.disconnect();
+          if (active?.source === source) active = undefined;
+        };
+        source.start(); // AudioBufferSourceNode is one-shot; loop defaults to false.
+        active = { source, gain };
+      }).catch(() => {}); // Optional feedback must not interrupt the call.
+    },
+    stop,
+  };
+}
+
 function event(target, type, signal, errorTarget = target) {
   return new Promise((resolve, reject) => {
     const clear = () => {
