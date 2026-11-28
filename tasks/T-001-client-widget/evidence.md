@@ -235,3 +235,33 @@ ok   demo: /new сбрасывает диалог к приветствию — 
 ```
 
 `npm test`: 23/23 (добавлены проверки транспорта `reset`: URL, credentials, маппинг ошибок).
+
+## 11. Одна страница: стенд и прод-образ
+
+Причина расхождения: стенд отдавал `client/demo/` (реальная страница), а образ —
+`client/deploy/index.html` (заглушка); `demo/` не входила в `.dockerignore`-контекст.
+
+```
+client/site/            ← единственный источник страницы (index.html + assets/img/webfonts/js/data)
+client/dev/run.mjs      → отдаёт site/ + dist/
+client/Dockerfile       → COPY site /usr/share/nginx/html; COPY dist/inject.js → /inject.js
+```
+
+Проверка раскладки образа (эмуляция `deploy/default.conf` на каталоге `site/ + inject.js`):
+
+```
+/                              200 text/html
+/inject.js                     200 text/javascript
+/img/logo.svg                  200 image/svg+xml
+/webfonts/ProximaNova-Regular.woff2  200 font/woff2
+/assets/index.page.4f04bfd5.css      200 text/css
+/api/whoami                    404
+/internet/tarify/              200 text/html   (фолбэк на ту же страницу)
+
+страница: h1 «Подключить домашний интернет», 76 картинок, битых 0, высота 36173px
+плашка: 253×60, диалог открывается под шапкой (227px)
+```
+
+В этой проверке нет middleware, поэтому виджет показывает штатную ошибку связи
+(«Сервис сейчас недоступен») — это ожидаемо; с прокси `/api` он работает (E2E 37/37).
+Новый smoke-тест фронтенда проверяет в том числе ассеты и `/api/whoami → 404`.

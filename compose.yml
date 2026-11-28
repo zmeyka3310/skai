@@ -9,7 +9,7 @@ services:
     labels:
       traefik.enable: "true"
       traefik.docker.network: "${TRAEFIK_NETWORK:-traefik}"
-      traefik.http.routers.skai-frontend.rule: 'Host(`${SKAI_DOMAIN:-skai.example.invalid}`) && (Path(`/`) || Path(`/inject.js`))'
+      traefik.http.routers.skai-frontend.rule: 'Host(`${SKAI_DOMAIN:-skai.example.invalid}`) && (Path(`/`) || Path(`/inject.js`) || PathPrefix(`/assets/`) || PathPrefix(`/img/`) || PathPrefix(`/webfonts/`) || PathPrefix(`/js/`) || PathPrefix(`/data/`))'
       traefik.http.routers.skai-frontend.entrypoints: "${TRAEFIK_HTTPS_ENTRYPOINT:-websecure}"
       traefik.http.routers.skai-frontend.tls: "true"
       traefik.http.routers.skai-frontend.tls.certresolver: "${TRAEFIK_CERT_RESOLVER:-letsencrypt}"

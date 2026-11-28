@@ -209,7 +209,7 @@ async function startStatic(middlewarePort) {
 
     const rel = url.pathname === '/' ? '/index.html' : url.pathname;
     const file = normalize(rel).replace(/^(\.\.[/\\])+/, '');
-    const candidates = [join(clientDir, 'demo', file), join(clientDir, 'dist', file), join(clientDir, 'demo', 'index.html')];
+    const candidates = [join(clientDir, 'site', file), join(clientDir, 'dist', file), join(clientDir, 'site', 'index.html')];
     for (const candidate of candidates) {
       try {
         const data = await readFile(candidate);

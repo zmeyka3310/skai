@@ -6,4 +6,5 @@
 !src/**
 !deploy/
 !deploy/default.conf
-!deploy/index.html
+!site/
+!site/**
