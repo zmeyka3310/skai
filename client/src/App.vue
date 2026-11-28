@@ -8,7 +8,6 @@ import { createHttpTransport } from './transport.js'
 import texts from './texts.js'
 import { createSession } from './demo/engine.js'
 import { renderAssistantMarkdown } from './markdown.js'
-import { readRouterModel, routerModelLimit, saveRouterModel, validRouterModel } from './router-model.js'
 
 const props = defineProps({
   config: { type: Object, default: () => ({}) },
@@ -38,27 +37,6 @@ const messages = ref([])
 const chips = ref([])
 const typing = ref(false)
 const draft = ref('')
-const routerModel = ref(readRouterModel())
-const routerDraft = ref(routerModel.value)
-const routerStatus = ref('')
-
-function updateRouterModel(value) {
-  if (!validRouterModel(value.trim())) {
-    routerStatus.value = texts.routerMemory.invalid
-    return
-  }
-  if (!saveRouterModel(value)) {
-    routerStatus.value = texts.routerMemory.failed
-    return
-  }
-  routerModel.value = readRouterModel()
-  routerDraft.value = routerModel.value
-  routerStatus.value = routerModel.value ? texts.routerMemory.saved : texts.routerMemory.removed
-}
-
-function useRouterModel() {
-  if (routerModel.value) draft.value = [draft.value.trim(), routerModel.value].filter(Boolean).join(' ')
-}
 const step = ref('welcome')
 const progress = ref(0)
 const formError = ref('')
@@ -219,10 +197,10 @@ async function connectLive() {
     await transport.whoami()
     const history = await transport.history()
     const restored = history.filter((message) => message.text).map(asMessage)
-    messages.value = restored
+    // Приветствие — первое сообщение диалога; оно остаётся и после перезагрузки
+    // страницы, история восстанавливается из /history следом за ним.
+    messages.value = [{ id: nextId(), from: 'bot', kind: 'text', text: texts.welcome, system: true }, ...restored]
     typing.value = false
-    const reply = restored.length ? texts.welcomeBack : texts.welcome
-    messages.value.push({ id: nextId(), from: 'bot', kind: 'text', text: reply, system: true })
     livePhase.value = 'ready'
   } catch (cause) {
     typing.value = false
@@ -815,20 +793,6 @@ onBeforeUnmount(() => {
                 </button>
               </div>
 
-              <details v-if="inputEnabled" class="sa-router-memory">
-                <summary>{{ texts.routerMemory.title }}</summary>
-                <form @submit.prevent="updateRouterModel(routerDraft)">
-                  <label>{{ texts.routerMemory.hint }}
-                    <input v-model="routerDraft" :maxlength="routerModelLimit" placeholder="TP-Link Archer C6" />
-                  </label>
-                  <div>
-                    <button type="submit" :disabled="!routerDraft.trim()">{{ texts.routerMemory.save }}</button>
-                    <button type="button" :disabled="!routerModel || busy" @click="useRouterModel">{{ texts.routerMemory.use }}</button>
-                    <button type="button" :disabled="!routerModel" @click="updateRouterModel('')">{{ texts.routerMemory.remove }}</button>
-                  </div>
-                  <span role="status">{{ routerStatus }}</span>
-                </form>
-              </details>
               <form v-if="inputEnabled" class="sa-input" @submit.prevent="sendText">
                 <span class="sa-input__icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24">

@@ -272,11 +272,6 @@
 .sa-markdown ol { list-style: decimal; }
 .sa-markdown pre { overflow-x: auto; white-space: pre; }
 .sa-markdown blockquote { border-inline-start: 2px solid currentColor; margin-inline: 0; padding-inline-start: .75em; }
-.sa-router-memory { font-size: .85rem; margin-block: .25rem; }
-.sa-router-memory summary { cursor: pointer; }
-.sa-router-memory label, .sa-router-memory input { display: block; }
-.sa-router-memory button { margin: .25rem .35rem .25rem 0; }
-
 .sa-row--user .sa-bubble {
   max-width: 60%;
 }

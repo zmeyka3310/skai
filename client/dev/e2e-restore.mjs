@@ -53,6 +53,9 @@ const evalJs = async (expression) => {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Проверяем, что интерфейс русский даже при английской локали браузера.
+await send('Emulation.setLocaleOverride', { locale: 'en-US' });
+
 const goto = async (url) => {
   await send('Page.enable');
   await send('Page.navigate', { url });
@@ -160,6 +163,18 @@ await goto(BASE);
 const live = await checkPageAndLauncher('live');
 check('live: приветствие пришло от сервера', live.bubbles.length > 0, live.bubbles[0] || '');
 check('live: ошибок связи нет', live.errors === 0);
+check('live: приветствие по-русски при английской локали', /^Здравствуйте/.test(live.bubbles[0] || ''), live.bubbles[0] || '');
+
+// никаких блоков выбора модели над полем ввода
+const uiBlocks = await evalJs(`(() => {
+  const thread = document.querySelector('.sa-thread') ? document.querySelector('.sa-thread').textContent : '';
+  return {
+    routerBlocks: document.querySelectorAll('.sa-router-memory').length,
+    details: document.querySelectorAll('.sa-page details').length,
+    modelText: /Модель роутера|Router model/.test(thread),
+  };
+})()`);
+check('live: над полем ввода нет блоков выбора модели', uiBlocks.routerBlocks === 0 && uiBlocks.details === 0 && !uiBlocks.modelText, JSON.stringify(uiBlocks));
 
 await sendMessage('Здравствуйте! Какой тариф подойдёт для 4K?');
 await sleep(3500);
@@ -179,6 +194,21 @@ check(
   'live: ответ помощника пришёл',
   liveReply.count >= live.bubbles.length + 2 && liveReply.reply.length > 0 && liveReply.errors === 0,
   liveReply.reply.slice(0, 80),
+);
+
+// приветствие остаётся первым сообщением и после перезагрузки страницы
+await send('Page.reload');
+await sleep(1800);
+await evalJs(`document.querySelector('.sa-launch').click()`);
+await sleep(2200);
+const afterReload = await evalJs(`(() => ({
+  bubbles: [...document.querySelectorAll('.sa-bubble')].map((b) => b.textContent.trim()),
+  users: [...document.querySelectorAll('.sa-row--user .sa-bubble')].map((b) => b.textContent.trim()),
+}))()`);
+check(
+  'live: приветствие остаётся после перезагрузки страницы',
+  /^Здравствуйте/.test(afterReload.bubbles[0] || '') && afterReload.users.some((t) => /4K/.test(t)),
+  `${afterReload.bubbles.length} пузырей, пользователя ${afterReload.users.length}`,
 );
 
 // кнопки оценки ответа

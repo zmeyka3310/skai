@@ -3,7 +3,6 @@
  * Russian is the default; English is used when the user's language is not Russian.
  */
 export default {
-  routerMemory: { title: 'Router model', hint: 'Enter the model only, not a serial number or password', save: 'Save', use: 'Insert into message', remove: 'Clear', saved: 'Model saved.', removed: 'Model cleared.', invalid: 'Enter a router model, not contact details or other information.', failed: 'Could not save the model in this browser.' },
   header: {
     title: 'SkyNet assistant',
     statusIdle: 'online',

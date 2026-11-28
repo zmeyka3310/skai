@@ -35,6 +35,8 @@ function resolveConfig() {
     operatorHref: injected.operatorHref || (script && script.dataset.operatorHref) || undefined,
     // live (по умолчанию) — API middleware; demo — локальный сценарий для показа интерфейса
     mode: injected.mode || (script && script.dataset.mode) || undefined,
+    // язык интерфейса: по умолчанию русский, английский — только явно
+    lang: injected.lang || (script && script.dataset.lang) || undefined,
   };
 }
 
