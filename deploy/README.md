@@ -1,6 +1,6 @@
 # VPS deployment: GHCR + Watchtower
 
-GitHub Actions tests middleware and publishes both images for Linux `amd64` and `arm64` on pushes to `main` (or manual runs on `main`). Images are named `ghcr.io/<owner>/<repo>-middleware` and `ghcr.io/<owner>/<repo>-dsh`, with the full commit SHA as the build tag. Once both images are published, the workflow tags them as `latest` too. Set the repository Actions variable `SKAI_PROMOTE_DEPLOY=true` to also publish the rolling `deploy` tags used by Watchtower. Validate the real Dsh runtime on staging before enabling promotion.
+On pushes to `main` (or manual runs on `main`), GitHub Actions tests middleware first, then builds and publishes both images in parallel for Linux `amd64` and `arm64`. Images are named `ghcr.io/<owner>/<repo>-middleware` and `ghcr.io/<owner>/<repo>-dsh`, with the full commit SHA as the build tag. A separate job tags both images as `latest` only after both publishes succeed. Set the repository Actions variable `SKAI_PROMOTE_DEPLOY=true` to also update the rolling `deploy` tags used by Watchtower. Validate the real Dsh runtime on staging before enabling promotion.
 
 ## First deploy
 
@@ -35,7 +35,7 @@ docker --config "$PWD/deploy/.watchtower-docker" compose -f compose.yml -f compo
 docker compose -f compose.yml -f compose.prod.yml --profile autoupdate logs -f watchtower
 ```
 
-Watchtower polls every five minutes and updates only opted-in Skai containers. Its Docker socket access is effectively host admin access; do not expose the socket or Watchtower to the network. The two tags are promoted separately, and Watchtower updates containers independently, so keep adjacent releases wire-compatible. If promotion fails halfway through, rerun the failed workflow or pin both services to a known-good SHA. Watchtower only updates images; changes to Compose, routing, or VPS settings must be applied manually.
+Watchtower polls every five minutes and updates only opted-in Skai containers. Its Docker socket access is effectively host admin access; do not expose the socket or Watchtower to the network. The two tags are promoted separately, and Watchtower updates containers independently, so keep adjacent releases wire-compatible. If promotion fails halfway through, retry only if no newer release has been published; rerunning an older workflow can move the rolling tags back. Alternatively, pin both services to a known-good SHA. Watchtower only updates images; changes to Compose, routing, or VPS settings must be applied manually.
 
 ## Rollback and removal
 
