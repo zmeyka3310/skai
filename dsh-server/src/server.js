@@ -686,11 +686,24 @@ const server = createServer(async (request, response) => {
           return json(response, 502, { kind: "error", error: "classifier_failed", message: error.message });
         }
       }
+      let image = null;
+      let media;
+      if (typeof payload.image === "string" && payload.image) {
+        const base64 = payload.image.replace(/^data:[^;]+;base64,/u, "");
+        const bytes = Buffer.from(base64, "base64");
+        if (!bytes.length || bytes.length > 900 * 1024) return json(response, 413, { kind: "error", error: "image_too_large" });
+        if (!(bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) && !bytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) {
+          return json(response, 415, { kind: "error", error: "unsupported_image" });
+        }
+        image = base64;
+        media = bytes;
+      }
       const result = await handleMessage({
         uid: `debug:${String(payload.uid ?? "live")}`,
         category,
         text: payload.text,
-        image: payload.image,
+        image,
+        media,
       });
       return json(response, result.status, { ...result.body, category, classifier });
     }
