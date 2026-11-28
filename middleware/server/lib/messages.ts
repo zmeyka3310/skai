@@ -45,7 +45,8 @@ export const isBareGreeting = (text: string): boolean =>
   greeting.test(text) && text.replace(/[^\p{L}\s]/gu, "").trim().split(/\s+/).filter(Boolean).length <= greetingWords;
 
 /** A question about the dialogue itself is not off-topic. */
-const meta = /(что|о ч[её]м).{0,30}(говорил|сказал|спрашивал|писал)|(ранее|выше|до этого|повтори)/iu;
+const meta =
+  /(что|о ч[её]м).{0,30}(говорил|сказал|спрашивал|писал)|(ранее|выше|до этого|повтори)|(я|мы)\s+(тебе|вам)?\s*(уже|же)\s*(написал|сказал|говорил|отправлял|уточнял)|(уже|же)\s+(написал|сказал|говорил|отправлял)/iu;
 
 export const isMetaQuestion = (text: string): boolean => meta.test(text);
 
