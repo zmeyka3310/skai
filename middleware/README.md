@@ -16,7 +16,7 @@ Bun loads `.env` automatically from the working directory; no dotenv package or 
 
 ## Debug logs
 
-Debug logs go to stdout as JSON lines and are **on by default**, including in production. Each middleware request has a generated `requestId` shared by its session, classifier, Dsh and HTTP status events. Logs include classifier outcomes and upstream timings, but omit chat text, media, tokens, user IDs, URLs and raw upstream errors. Set `MIDDLEWARE_DEBUG=false` in the environment to turn off middleware debug logs without silencing Nitro's own logs.
+Debug logs go to stdout as JSON lines and are **on by default**, including in production. Each middleware request has a generated `requestId` shared by its session, classifier, Dsh and HTTP status events. `decision.finish` logs the category returned by the decider; `message.classified` logs the final category after middleware overrides. Logs include upstream timings but omit chat text, media, tokens, user IDs, URLs and raw upstream errors. Set `MIDDLEWARE_DEBUG=false` in the environment to turn off middleware debug logs without silencing Nitro's own logs.
 
 ## Production container
 
