@@ -4,6 +4,8 @@ A local Russian-language call simulator, not telephony and not part of the produ
 
 ## Run a call
 
+The call screen uses a monochrome fluid field: your microphone moves light from the lower right, and Skai’s actual playback moves light from the upper left. Levels are measured locally. Reduced-motion preferences and browsers without WebGL use a still background; the status line identifies each turn in either mode.
+
 1. Set `OPENROUTER_API_KEY` in the **repository-root** `.env`. Prefer a dedicated OpenRouter key with a low spend limit. Compose gives only that secret to the voice container; do not copy the root env file into an image.
 2. From the repository root run `docker compose --env-file .env -f demo.compose.yml up --build`. If running from a git worktree without its own `.env`, pass the absolute path to the main checkout's root `.env` instead; no copy is needed.
 3. Open `http://127.0.0.1:3040` in desktop Chrome or Edge, start a call, and allow microphone access. Use headphones for the first demo, then test the laptop speakers. A ready tone means you can speak. Use the on-screen button or `Space` to cut off playback manually; voice interruption is the default.
