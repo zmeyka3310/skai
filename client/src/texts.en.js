@@ -21,6 +21,21 @@ export default {
   placeholder: 'Ask about plans, speed or your router',
   placeholderBusy: 'Thinking about the answer…',
   send: 'Send',
+  photo: {
+    attach: 'Attach a photo',
+    camera: 'Take a photo',
+    choose: 'Choose a photo',
+    caption: 'Add a caption…',
+    preview: 'Photo preview',
+    sent: 'Attached photo',
+    remove: 'Remove photo',
+    invalid: 'Choose a readable photo (JPEG, PNG, WebP, HEIC or HEIF) up to 10 MB.',
+    local: 'Demo only. The photo stays on this device. Use a test photo without personal details.',
+    consent: 'I agree to send this photo. It may be processed by an AI provider and kept in chat history. Cover serial numbers, addresses and other personal details before sending.',
+    resend: 'Resend photo',
+    duplicate: 'The first send may have succeeded. Resending can add a duplicate photo to the chat.',
+    notConfirmed: 'Delivery not confirmed',
+  },
   welcome:
     'Hello! I am the SkyNet assistant. I can help you pick a plan, check your address and sort out your router — just ask.',
   welcomeBack: 'Welcome back! Let us continue where we left off.',
@@ -32,6 +47,7 @@ export default {
   },
   footNote: 'Answered by a digital assistant. Complex cases go to an operator.',
   errors: {
+    photoNotSupported: { text: 'Send this request as text without a photo.', retryable: false },
     session: {
       text: 'The session has expired — press “Retry” to continue.',
       retryable: true,

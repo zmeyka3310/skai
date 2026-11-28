@@ -27,7 +27,17 @@ function key(field, wire) {
 }
 
 function lengthDelimited(field, bytes) {
-  return [...key(field, 2), ...varint(bytes.length), ...bytes];
+  return joinBytes([key(field, 2), varint(bytes.length), bytes]);
+}
+
+function joinBytes(parts) {
+  const out = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
 }
 
 class Reader {
@@ -94,11 +104,11 @@ class Reader {
  * @param {{ text?: string, client?: boolean, media?: Uint8Array }} message
  */
 export function encodeIngressMessage({ text = '', client = true, media } = {}) {
-  const out = [];
-  if (text) out.push(...lengthDelimited(1, [...utf8.encode(text)]));
-  out.push(...key(2, 0), client ? 1 : 0);
-  if (media && media.length) out.push(...lengthDelimited(3, [...media]));
-  return new Uint8Array(out);
+  const parts = [];
+  if (text) parts.push(lengthDelimited(1, utf8.encode(text)));
+  parts.push([0x10, client ? 1 : 0]);
+  if (media?.length) parts.push(lengthDelimited(3, media));
+  return joinBytes(parts);
 }
 
 /**
@@ -127,11 +137,7 @@ export function decodeIngressMessage(bytes) {
  * @param {{ text?: string, client?: boolean, media?: Uint8Array }[]} messages
  */
 export function encodeIngressHistory(messages = []) {
-  const out = [];
-  for (const message of messages) {
-    out.push(...lengthDelimited(1, [...encodeIngressMessage(message)]));
-  }
-  return new Uint8Array(out);
+  return joinBytes(messages.map((message) => lengthDelimited(1, encodeIngressMessage(message))));
 }
 
 /**
