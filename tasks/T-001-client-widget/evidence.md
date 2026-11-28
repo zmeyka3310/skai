@@ -265,3 +265,25 @@ client/Dockerfile       → COPY site /usr/share/nginx/html; COPY dist/inject.js
 В этой проверке нет middleware, поэтому виджет показывает штатную ошибку связи
 («Сервис сейчас недоступен») — это ожидаемо; с прокси `/api` он работает (E2E 37/37).
 Новый smoke-тест фронтенда проверяет в том числе ассеты и `/api/whoami → 404`.
+
+## 12. Боевой nginx и прод-маршруты
+
+Собран nginx 1.29.3 и проверен настоящий `client/deploy/default.conf` (заменены только
+`listen`/`root`):
+
+```
+nginx: configuration file ... syntax is ok, test is successful
+/                       302 -> Location: /internet   (относительный)
+/internet/              302 -> Location: /internet
+/internet               200 text/html (327995 байт)
+/inject.js              200 application/javascript
+/img/logo.svg           200 image/svg+xml
+/assets/*.css           200 text/css
+/webfonts/*.woff2       200 font/woff2
+/api/whoami             404
+/internet/tarify/       200 text/html (фолбэк на ту же страницу)
+```
+
+E2E на этом же nginx, где `/api` проксируется в middleware (эмуляция Traefik): **40/40**.
+Плюс catch-all роутер фронтенда с `priority: 1` в compose-файлах — ссылки внутри копии
+сайта больше не упираются в 404, `/api` остаётся на middleware.

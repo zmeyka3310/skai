@@ -13,6 +13,13 @@ services:
       traefik.http.routers.skai-frontend.tls.certresolver: letsencrypt
       com.centurylinklabs.watchtower.enable: "true"
       com.centurylinklabs.watchtower.scope: skai
+      # Всё остальное на том же хосте — та же страница (как фолбэк стенда):
+      # низший приоритет, чтобы /api, /admin и /dozzle остались на своих роутерах.
+      traefik.http.routers.skai-frontend-catchall.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`)'
+      traefik.http.routers.skai-frontend-catchall.priority: '1'
+      traefik.http.routers.skai-frontend-catchall.entrypoints: websecure
+      traefik.http.routers.skai-frontend-catchall.tls.certresolver: letsencrypt
+      traefik.http.routers.skai-frontend-catchall.service: skai-frontend
   middleware:
     build: !reset null
     image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-middleware:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"

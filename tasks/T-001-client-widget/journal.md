@@ -83,3 +83,15 @@
     без битых, бандл `text/javascript`, ассеты 200, `/api/whoami` 404, неизвестный путь
     отдаёт ту же страницу. Docker в окружении недоступен — образ и `deploy/smoke.sh`
     проверяет CI.
+22. **Проверка боевого конфига настоящим nginx.** Docker в окружении нет, поэтому собрал nginx
+    1.29.3 из исходников и прогнал на нём `client/deploy/default.conf` (менялись только
+    `listen`/`root`): `nginx -t` — ok; `/` и `/internet/` → 302 `Location: /internet`,
+    `/internet` → 200, `/inject.js` → `application/javascript`, `/img/logo.svg`,
+    `/assets/*.css`, `/webfonts/*.woff2` → 200, `/api/whoami` → 404, неизвестные пути
+    (`/internet/tarify/`, `/tv/`) → та же страница. Полный E2E на этом же nginx с
+    `/api` → middleware (эмуляция Traefik): 40/40.
+23. **Ссылки внутри копии сайта на деплое.** Раньше Traefik маршрутизировал только
+    `/internet`, `/`, `/inject.js` и префиксы ассетов, поэтому клики по разделам копии давали
+    404. Добавлен catch-all роутер фронтенда с `priority: 1` (`compose.yml`,
+    `compose.prod.yml`): всё остальное на том же хосте отдаёт та же страница, а `/api`,
+    `/admin`, `/dozzle` остаются на своих роутерах (у них приоритет = длина правила).

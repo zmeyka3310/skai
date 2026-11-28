@@ -14,6 +14,14 @@ services:
       traefik.http.routers.skai-frontend.tls: "true"
       traefik.http.routers.skai-frontend.tls.certresolver: "${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
       traefik.http.services.skai-frontend.loadbalancer.server.port: "8080"
+      # Всё остальное на том же хосте — та же страница (как фолбэк стенда):
+      # низший приоритет, чтобы /api, /admin и /dozzle остались на своих роутерах.
+      traefik.http.routers.skai-frontend-catchall.rule: 'Host(`${SKAI_DOMAIN:-skai.example.invalid}`)'
+      traefik.http.routers.skai-frontend-catchall.priority: '1'
+      traefik.http.routers.skai-frontend-catchall.entrypoints: "${TRAEFIK_HTTPS_ENTRYPOINT:-websecure}"
+      traefik.http.routers.skai-frontend-catchall.tls: "true"
+      traefik.http.routers.skai-frontend-catchall.tls.certresolver: "${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      traefik.http.routers.skai-frontend-catchall.service: skai-frontend
 
   middleware:
     # The middleware build reads entities.proto from the repository root.
