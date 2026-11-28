@@ -37,6 +37,7 @@ export class TransportError extends Error {
 export function kindForStatus(status) {
   if (status === 401) return 'session';
   if (status === 422) return 'offtopic';
+  if (status === 409) return 'photoNotSupported';
   if (status === 400 || status === 413 || status === 415) return 'input';
   if (status === 502 || status === 503 || status === 504) return 'unavailable';
   return 'unavailable';
@@ -76,11 +77,11 @@ export function createHttpTransport({ apiBase = '/api', fetchImpl, timeouts = {}
   };
 
   return {
-    /** Выдаёт/продлевает сессию. Возвращает true при успехе. */
+    /** Выдаёт/продлевает сессию и читает возможности сервиса. */
     async whoami() {
       const response = await request('/whoami', { method: 'GET' }, limits.whoami);
       if (!response.ok) throw new TransportError(kindForStatus(response.status), response.status);
-      return true;
+      return { photos: response.headers.get('x-skai-chat-photos') === '1' };
     },
 
     /** Новый диалог: middleware отзывает токен и выдаёт новый (cookie HttpOnly,
@@ -104,13 +105,13 @@ export function createHttpTransport({ apiBase = '/api', fetchImpl, timeouts = {}
     },
 
     /** Отправка сообщения; возвращает ответ помощника. Повтор — только по решению пользователя. */
-    async send(text) {
+    async send(text, media) {
       const response = await request(
         '/sendMessage',
         {
           method: 'POST',
           headers: { 'content-type': PROTOBUF, accept: PROTOBUF },
-          body: encodeIngressMessage({ text, client: true }),
+          body: encodeIngressMessage({ text, client: true, media }),
         },
         limits.send,
       );

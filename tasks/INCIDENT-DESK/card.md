@@ -1,4 +1,4 @@
-# INCIDENT-DESK · in progress
+# INCIDENT-DESK · approved for merge
 
 Owner: OpenCode, branch `incident-desk`, isolated worktree `INCIDENT-DESK`, based on `crm-requests`. Scope: DSH outage persistence, incident reports, internal staff transport, tool prompt; admin navigation, form, API, tests; Compose, DSH Dockerfile and service/deployment docs.
 

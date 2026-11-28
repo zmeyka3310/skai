@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -127,7 +127,7 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
     assert.fail(`Middleware did not start: ${diagnostics}`);
   }
   const archive = join(dir, 'archive');
-  const capture = { SKAI_DEMO_CHAT_ARCHIVE: '1', SKAI_DEMO_CONVERSATIONS_DIR: archive };
+  const capture = { SKAI_DEMO_CHAT_ARCHIVE: '1', SKAI_DEMO_CONVERSATIONS_DIR: archive, SKAI_LIVE_CHAT_PHOTOS: '1' };
   await start(capture);
   const request = (route, init) => fetch(`${base}/${route}`, init);
 
@@ -138,6 +138,7 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
 
   const issued = await request('whoami');
   await assertEmpty(issued, 204);
+  assert.equal(issued.headers.get('x-skai-chat-photos'), '1');
   assert.equal(issued.headers.get('cache-control'), 'no-store');
   const setCookie = issued.headers.get('set-cookie');
   const [cookie] = setCookie.split(';');
@@ -226,9 +227,13 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
   historyStatus = 200;
   historyType = 'application/protobuf';
   history = Buffer.alloc(0);
+  const textOnly = { text: message.text, client: true };
+  answer = { type: 'choice', choice: 'TECH_SUPPORT' };
+  assert.equal((await send(textOnly)).status, 201);
   answer = { type: 'choice', choice: 'END' };
+  await assertEmpty(await send(message), 409);
   sendStatus = 204;
-  const empty = await send(message);
+  const empty = await send(textOnly);
   assert.equal(empty.status, 204);
   assert.equal(await empty.text(), '');
   assert.deepEqual(JSON.parse(calls.decisions.at(-1).body.state), ['(LAST) Client: No lights']);
@@ -236,7 +241,7 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
   const priorSends = calls.sends.length;
   gate = new Promise((resolve) => { release = resolve; });
   try {
-    assert.equal((await send(message)).status, 504);
+    assert.equal((await send(textOnly)).status, 504);
     assert.equal(calls.sends.length, priorSends + 1, 'never retry a Dsh send');
   } finally {
     release();
@@ -245,9 +250,9 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
   const files = await readdir(archive);
   assert.equal(files.length, 1);
   const rows = (await readFile(join(archive, files[0]), 'utf8')).trimEnd().split('\n').map(JSON.parse);
-  assert.equal(rows.length, 6, 'valid submissions are archived once, including rejected and timed-out turns');
+  assert.equal(rows.length, 3, 'only text-only submissions are archived outside photo sessions');
   assert.deepEqual(rows.map(({ user, reply }) => [user, reply]), [
-    ['No lights', 'Check the cable'], ...Array.from({ length: 5 }, () => ['No lights', '']),
+    ['No lights', 'Check the cable'], ['No lights', ''], ['No lights', ''],
   ]);
   assert.deepEqual(rows[0].tools, ['skai_lookup_address', 'skai_router']);
   assert.ok(rows.slice(1).every(row => Object.keys(row).sort().join(',') === 'at,reply,truncated,user'));
@@ -272,14 +277,17 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
   }
 
   await start({ MIDDLEWARE_DEBUG: 'false' });
-  await assertEmpty(await request('whoami'), 204);
-  assert.equal((await send(message)).status, 204);
+  const disabled = await request('whoami');
+  await assertEmpty(disabled, 204);
+  assert.equal(disabled.headers.get('x-skai-chat-photos'), null);
+  await assertEmpty(await send(message), 409);
+  assert.equal((await send(textOnly)).status, 204);
   assert.equal((await readFile(join(archive, files[0]), 'utf8')).trimEnd().split('\n').length, rows.length);
   await stop();
   assert.deepEqual(debugLines(), []);
 });
 
-test('browser voice marker changes admin metrics and archives, not the reply path', { timeout: 15_000 }, async (t) => {
+test('real Dsh HTTP flow: voice metrics, captioned photo delivery, history, and archive exclusion', { timeout: 15_000 }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'skai-voice-count-'));
   const children = [];
   t.after(async () => {
@@ -293,20 +301,30 @@ test('browser voice marker changes admin metrics and archives, not the reply pat
   }
   const analytics = join(dir, 'analytics');
   const archive = join(dir, 'archive');
+  const staff = join(dir, 'staff');
+  await mkdir(staff);
+  const productPhoto = await readFile(new URL('../../client/site/img/devices_WR3000.jpg', import.meta.url));
+  const decisions = await listen(async (req, res) => {
+    const body = (await readBody(req)).toString();
+    assert.ok(!body.includes(productPhoto.toString('base64')), 'image must not reach a classifier');
+    const state = JSON.parse(body).state;
+    const turns = Array.isArray(state) ? state : JSON.parse(state);
+    const choice = turns.at(-1).endsWith('off-topic') ? 'ABUSE' : 'TECH_SUPPORT';
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ answers: {
+      category: { type: 'choice', choice }, intent: { choice: 'troubleshooting' }, needs_agent: { noul: body.includes('TEST_VISIT') ? 1 : 0 },
+    } }));
+  });
+  t.after(() => close(decisions.server));
   const dshPort = await listen();
   const portForDsh = dshPort.server.address().port;
   await close(dshPort.server);
   const bin = join(dir, 'fake-dsh');
   await writeFile(bin, `#!/bin/sh\nexec '${process.execPath}' '${fileURLToPath(new URL('../../admin/test/fake-dsh.mjs', import.meta.url))}'\n`, { mode: 0o700 });
-  const classifier = await listen(async (req, res) => {
-    const { state } = JSON.parse(await readBody(req));
-    const choice = JSON.parse(state).at(-1).endsWith('off-topic') ? 'ABUSE' : 'TECH_SUPPORT';
-    res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ answers: { category: { type: 'choice', choice } } }));
-  });
-  t.after(() => close(classifier.server));
   const dsh = start(process.execPath, '../../dsh-server/src/server.js', {
     PORT: String(portForDsh), SKAI_VAR_DIR: dir, SKAI_DSH_HOME: dir, AGENT_CWD: dir, DSH_BIN: bin, SKAI_ANALYTICS_DIR: analytics,
+    DECIDER_URL: `${decisions.url}/decisions`, DSH_API_TOKEN: 'dsh-test', SKAI_CONVERSATIONS_DIR: staff, SKAI_ARCHIVE_CONVERSATIONS: '1',
+    SKAI_LIVE_CHAT_PHOTOS: '1',
   });
   const dshBase = await new Promise((resolve, reject) => {
     let output = '';
@@ -323,8 +341,9 @@ test('browser voice marker changes admin metrics and archives, not the reply pat
   await close(reserved.server);
   const app = start('bun', '../.output/server/index.mjs', {
     PATH: process.env.PATH, NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port), MIDDLEWARE_SESSION_DIR: join(dir, 'sessions'),
-    DSH_BASE_URL: dshBase, SKAI_DEMO_CHAT_ARCHIVE: '1', SKAI_DEMO_CONVERSATIONS_DIR: archive,
-    OPENROUTER_API_KEY: 'fixture', OPENROUTER_DECISIONS_URL: `${classifier.url}/decisions`,
+    DSH_BASE_URL: dshBase, DSH_API_TOKEN: 'dsh-test', SKAI_DEMO_CHAT_ARCHIVE: '1', SKAI_DEMO_CONVERSATIONS_DIR: archive,
+    OPENROUTER_API_KEY: 'router-test', OPENROUTER_DECISIONS_URL: `${decisions.url}/decisions`,
+    SKAI_LIVE_CHAT_PHOTOS: '1',
   });
   let ready = false;
   for (let i = 0; i < 100 && app.exitCode === null; i++) {
@@ -353,8 +372,23 @@ test('browser voice marker changes admin metrics and archives, not the reply pat
   assert.equal(dashboard.dialogueActivity.reduce((sum, row) => sum + row.chat, 0), 1);
   assert.deepEqual((await readdir(archive)).sort().map((name) => name.split('-')[0]), ['chat', 'voice']);
 
-  const cookie = (await fetch(`${base}/whoami`)).headers.get('set-cookie').split(';')[0];
-  const submit = text => fetch(`${base}/sendMessage`, { method: 'POST', headers: { cookie, 'content-type': pb }, body: encode('IngressMessage', { text, client: true }) });
+  const session = await fetch(`${base}/whoami`);
+  const cookie = session.headers.get('set-cookie').split(';')[0];
+  const sendPhotoTurn = (text, media) => fetch(`${base}/sendMessage`, {
+    method: 'POST', headers: { cookie, 'content-type': pb },
+    body: encode('IngressMessage', { text, client: true, ...(media ? { media } : {}) }),
+  });
+  const photoReply = await sendPhotoTurn('Фото тестового роутера', productPhoto);
+  assert.equal(photoReply.status, 200);
+  assert.equal(decode('IngressMessage', Buffer.from(await photoReply.arrayBuffer())).text, 'Test photo received');
+  assert.equal((await sendPhotoTurn('Какая модель?')).status, 200);
+  const restored = await fetch(`${base}/history`, { headers: { cookie } });
+  assert.equal(restored.status, 200);
+  const [photoMessage] = decode('IngressHistory', Buffer.from(await restored.arrayBuffer())).history;
+  assert.deepEqual(photoMessage, { text: 'Фото тестового роутера', client: true, media: productPhoto });
+  for (const path of [archive, staff]) assert.equal((await readdir(path)).length, 2, 'photo session is not copied to an archive');
+  const crmCookie = (await fetch(`${base}/whoami`)).headers.get('set-cookie').split(';')[0];
+  const submit = text => fetch(`${base}/sendMessage`, { method: 'POST', headers: { cookie: crmCookie, 'content-type': pb }, body: encode('IngressMessage', { text, client: true }) });
   const db = new DatabaseSync(join(dir, 'crm/requests.sqlite'), { readOnly: true });
   try {
     const offer = async () => assert.match(decode('IngressMessage', Buffer.from(await (await submit('TEST_VISIT')).arrayBuffer())).text, /Подтверждаете/);
@@ -363,6 +397,11 @@ test('browser voice marker changes admin metrics and archives, not the reply pat
     assert.equal((await submit('off-topic')).status, 422);
     assert.equal((await submit('Да')).status, 200);
     assert.equal(count(), 0);
+    await offer();
+    const captioned = await fetch(`${base}/sendMessage`, { method: 'POST', headers: { cookie: crmCookie, 'content-type': pb }, body: encode('IngressMessage', { text: 'Да', media: productPhoto, client: true }) });
+    assert.equal(captioned.status, 200);
+    assert.equal(decode('IngressMessage', Buffer.from(await captioned.arrayBuffer())).text, 'Test photo received');
+    assert.equal(count(), 0, 'a photo caption is not a standalone booking confirmation');
     await offer();
     assert.equal((await submit('Да')).status, 200);
     assert.equal(count(), 1);

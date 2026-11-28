@@ -19,22 +19,30 @@ export default debugRoute('POST /sendMessage', async (event, debug) => {
   lastTurns.delete(uid);
   if (lastTurns.size >= 10000) lastTurns.delete(lastTurns.keys().next().value!);
   lastTurns.set(uid, turn.current);
+  if (Object.hasOwn(message, 'media') && process.env.SKAI_LIVE_CHAT_PHOTOS !== '1') {
+    throw createError({ statusCode: 409, statusMessage: 'Photo uploads are disabled' });
+  }
   const channel = getHeader(event, 'x-skai-channel') === 'voice' ? 'voice' : 'chat';
   debug('message.decoded');
   const at = new Date().toISOString();
+  let archive = false;
   let reply = '';
   let response;
   try {
-    response = await forward(uid, message, debug, channel, turn);
-    if (process.env.SKAI_DEMO_CHAT_ARCHIVE === '1') reply = replyText(response);
+    const history = decodeHistory(await getHistory(uid, debug));
+    archive = !message.media?.length && !history.some((entry) => entry.media?.length);
+    response = await forward(uid, message, history, debug, channel, turn);
+    if (archive && process.env.SKAI_DEMO_CHAT_ARCHIVE === '1') reply = replyText(response);
   } finally {
-    await archiveChat(uid, message.text, reply, at, response?.headers.get('x-skai-tools'), channel);
+    if (archive && response?.headers.get('x-skai-private-turn') !== '1') {
+      await archiveChat(uid, message.text, reply, at, response?.headers.get('x-skai-tools'), channel);
+    }
   }
   return relay(event, response);
 });
 
-async function forward(uid: string, message: Awaited<ReturnType<typeof readClientMessage>>, debug: Parameters<typeof getHistory>[1], channel: 'chat' | 'voice', turn: { current: string; previous?: string }) {
-  const state = buildState(decodeHistory(await getHistory(uid, debug)), message);
+async function forward(uid: string, message: Awaited<ReturnType<typeof readClientMessage>>, history: ReturnType<typeof decodeHistory>, debug: Parameters<typeof getHistory>[1], channel: 'chat' | 'voice', turn: { current: string; previous?: string }) {
+  const state = buildState(history, message);
   // A bare greeting costs nothing to classify: skip the decision model and let Dsh greet.
   // A question about the dialogue itself ("what did I say before?") is not off-topic: hand it
   // to the agent, which has the history, instead of returning 422.
@@ -50,6 +58,9 @@ async function forward(uid: string, message: Awaited<ReturnType<typeof readClien
   debug('message.classified', { category });
   if (category === 'ABUSE') {
     throw createError({ statusCode: 422, statusMessage: 'Message is off-topic for internet provider support' });
+  }
+  if (message.media?.length && (category === 'HUMAN' || category === 'END')) {
+    throw createError({ statusCode: 409, statusMessage: 'Send this request without a photo' });
   }
   return sendMessage({ message, category, uid, channel, turn }, debug);
 }

@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline'
+import { readFile } from 'node:fs/promises'
 
 for await (const line of createInterface({ input: process.stdin })) {
   const request = JSON.parse(line)
@@ -50,7 +51,9 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
     }
     function action(path, body) { return fetch(`http://127.0.0.1:${process.env.PORT}/v1/${path}`, { method: 'POST', headers: { 'x-skai-agent-session': sessionId, 'content-type': 'application/json' }, body: JSON.stringify(body) }) }
-    send({ method: 'session.query.completed', params: { sessionId, finalResponse: 'Проверил адрес.', finishReason: text.endsWith('TEST_FAILURE') ? 'timeout' : 'completed' } })
+    const image = request.params.contentBlocks.find(block => block.type === 'image')
+    const photo = image?.mimeType === 'image/jpeg' && image.data === await readFile(new URL('../../client/site/img/devices_WR3000.jpg', import.meta.url), 'base64')
+    send({ method: 'session.query.completed', params: { sessionId, finalResponse: photo ? 'Test photo received' : 'Проверил адрес.', finishReason: text.endsWith('TEST_FAILURE') ? 'timeout' : 'completed' } })
   }
   send({ id: request.id, result: {} })
 }
