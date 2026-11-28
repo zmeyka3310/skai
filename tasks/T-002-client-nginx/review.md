@@ -6,4 +6,4 @@ Remediation: frontend publishing now uses the same pins as the admin image job, 
 
 Follow-up: the subagent confirmed both blockers are closed. GitHub returned HTTP 200 for all four pinned action definitions, and the container privacy smoke check passed.
 
-External review: pending. Do not merge without approval.
+External review: **approve**. The requester confirmed approval of `95b46c2` as the non-author reviewer and authorized merge and push to `main`.

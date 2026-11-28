@@ -1,6 +1,6 @@
 # T-002 — Production chat frontend
 
-- Status: review (external approval pending)
+- Status: approved for merge
 - Owner: OpenCode implementation session
 - Worktree: `t-002-client-nginx`; branch: `task/t-002-client-nginx`
 - Depends on: T-001 widget and existing Traefik/GHCR production deployment.
