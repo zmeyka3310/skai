@@ -265,21 +265,39 @@ function cannedFor(mode, intent, text) {
 }
 
 /** One turn: pick the reply by category, then by a decider routing round or the mode agent. */
+const SERVICE_INSIST = /(вы виноват|провайдер|исправ|сделайте|обязан|жалоб|это из-за вас|ростелеком|должны)/iu;
+
 /** A named external service with a known problem is answered without troubleshooting. */
-function externalServiceReply(text) {
-  const service = serviceStatus(text);
-  if (!service || service.status === "ok") return null;
-  if (service.status === "blocked") {
-    return `${service.name} — ${service.scope}. Провайдер тут ни при чём: доступ ограничен не на нашей стороне, и обход мы не настраиваем.`;
+function externalServiceReply(text, session) {
+  let service = serviceStatus(text);
+  if (!service && session?.lastService && SERVICE_INSIST.test(text)) {
+    service = listServices().find((item) => item.id === session.lastService) ?? null;
   }
-  return `${service.name} — ${service.scope}. Это не только у вас и не на стороне провайдера: наша линия в порядке. Траблшутинг не нужен, дождитесь восстановления сервиса.`;
+  if (!service || service.status === "ok") return null;
+  const insists = session?.lastService === service.id || SERVICE_INSIST.test(text);
+  session.lastService = service.id;
+  if (insists) {
+    return { handoff: true, text: `Тут я не помогу: ${service.name} — ${service.scope}. Это не на стороне провайдера, поэтому передаю человеку — он объяснит подробнее.` };
+  }
+  if (service.status === "blocked") {
+    return { text: `${service.name} — ${service.scope}. Провайдер тут ни при чём: доступ ограничен не на нашей стороне, и обход мы не настраиваем.` };
+  }
+  return { text: `${service.name} — ${service.scope}. Это не только у вас и не на стороне провайдера: наша линия в порядке — остальные сайты открываются. Траблшутинг не нужен, дождитесь восстановления сервиса.` };
 }
 
 async function answer({ category, text, image, uid, state, channel = "chat" }) {
   if (!AGENT_CATEGORIES.has(category) && category !== "VOICE") return { text: "", kind: "noop" };
 
-  const external = externalServiceReply(text);
-  if (external) return { text: external, kind: "canned", mode: channel === "voice" ? "VOICE" : category, external_service: true };
+  const session = byUid(channel === "voice" ? `voice:${uid}` : uid);
+  const external = externalServiceReply(text, session);
+  if (external) {
+    if (external.handoff) {
+      await mkdir(VAR, { recursive: true });
+      await appendFile(join(VAR, "crm.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), uid, channel, text })}\n`);
+      return { text: external.text, kind: "handoff", mode: channel === "voice" ? "VOICE" : category, external_service: true };
+    }
+    return { text: external.text, kind: "canned", mode: channel === "voice" ? "VOICE" : category, external_service: true };
+  }
 
   if (channel === "voice") {
     // A call is one voice mode: no routing round, no canned replies, the agent answers.
