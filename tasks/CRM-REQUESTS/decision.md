@@ -1,0 +1,11 @@
+# Private operational register (proposed for review)
+
+DSH is the writer of a dedicated `crm` volume (SQLite, Node 24); admin and a future internal CRM can mount it read-only. `requests` has one current row per lead/visit, opaque ID, timestamps, private owner binding, name, phone, canonical building, apartment, tariff or visit reason and slot. This is operational data, distinct from analytics, transcript archives, application logs and audit. The demo uses synthetic contacts; protect the volume and govern retention before collecting real customer data. No legacy count can reconstruct missing client details. Existing records are not backfilled.
+
+Agent writes are bound to an active local tool session; server derives owner independently of the model. A visit can only be edited by that owner. The public-facing tool result contains ID/status and where relevant the selected slot, not the stored contact. Admin `GET /admin/api/requests?page=N` is session-protected and no-store, newest changes first. Existing dashboard counts represent creation events; editing does not create a new event. Capacity is one demo crew, two two-hour windows daily for the next seven days; no external dispatch is implied.
+## Confirmation contract (review revision)
+
+A tool call from a middleware-backed turn validates and stages the exact action. The service shows its own summary and asks for an explicit yes on the next customer turn (five-minute expiry). A different reply discards it; only the approved payload can commit, after rechecking capacity. The confirmation turn returns the authoritative receipt, independent of model behavior. Debug console identities cannot stage or commit CRM records.
+Live demo default: no pre-booked slots. Confirmed visits consume one slot each; moving a visit releases its old slot atomically.
+
+For widget messages, middleware generates `X-Skai-Turn` and `X-Skai-Previous-Turn` (opaque UUIDs) before classification; the latter refers to the previous valid submission even if rejected locally. DSH checks that a confirmation immediately follows the proposal. A middleware restart or expired continuity requires a fresh proposal. Native DSH channels serialize turns directly. No client-supplied confirmation headers are forwarded.

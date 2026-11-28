@@ -78,3 +78,10 @@ node admin/server.mjs
 Open `http://127.0.0.1:3030`. If the port is busy, set `ADMIN_PORT` to another port. The console uses the live API at `https://skai.hudalla.dev`: start a session with **Who am I**, then fetch history or send a text message. It displays a chat transcript, status and latency, and an illustrative request path. Expand **Raw request and response** to inspect the decoded Protobuf. Actions affect the live service, so use synthetic messages. **Reset session** clears the cookie held by the local server; it doesn’t delete upstream history.
 
 The Dozzle panel loads and streams logs through the local server, which reads `admin/.env` at startup and attaches the token only to the live `/dozzle/` path. Restart the server after changing the token. Without a token, the API tester still works. This tool is not part of the production image. It shows the public API request and response and the available service logs, not a separate capture of middleware-to-Dsh traffic.
+### Подтверждение заявки в следующем ходе
+
+На каждый валидный `POST /sendMessage` middleware создаёт случайный ID хода до классификации.
+При отправке в DSH добавляет `X-Skai-Turn` и (если известен) `X-Skai-Previous-Turn` из своей
+сессии; значения из запроса браузера не используются. DSH сверяет предыдущий ход с предложением
+записи. Поэтому после отклонённой классификатором реплики одно «да» не подтвердит старый визит.
+После рестарта middleware или утраты этой привязки детали нужно согласовать снова.
