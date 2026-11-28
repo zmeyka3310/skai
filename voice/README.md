@@ -1,6 +1,6 @@
 # Skai voice demo
 
-A local Russian-language call simulator, not telephony and not part of the production deployment. It uses live Skai middleware by default. Use **synthetic scenarios only**: audio for completed turns goes to OpenRouter for transcription, caller text goes to the live Skai service, and agent reply text goes to OpenRouter to be spoken. The demo does not upload audio to Skai, log the conversation, or store local recordings or transcripts on disk. Upstream services have their own retention policies.
+A local Russian-language call simulator, not telephony and not part of the production deployment. It uses live Skai middleware by default. Use **synthetic scenarios only**: audio for completed turns goes to OpenRouter for transcription, caller text goes to the live Skai service, and agent reply text goes to OpenRouter to be spoken. Conversation logging is off by default. The demo does not upload audio to Skai or save recordings. Upstream services have their own retention policies.
 
 ## Run a call
 
@@ -14,6 +14,8 @@ A compact ink-blue shader sits beside the call status. Your microphone bends its
 Use `VOICE_DEMO_PORT` in the root env or shell to change the loopback port. `VOICE_DEMO_MIDDLEWARE_URL` overrides `https://skai.hudalla.dev/api`; use an HTTPS base URL reachable from the demo container. The Node test harness can use loopback HTTP stubs. Stop with Ctrl+C or `docker compose --env-file .env -f demo.compose.yml down`. Do not combine this file with the production Compose files. Starting the stack does not call production or bill OpenRouter; starting a call opens a live anonymous Skai session.
 
 ## Boundaries and contracts
+
+For a tech demo with invented caller details, run `VOICE_DEMO_TRACE=1 docker compose --env-file .env -f demo.compose.yml up --build`. The `demo` service prints one JSON line per stage to stdout: `recognized` (accepted transcript), `agent_input` (exact message sent, with `interrupt_context` shown separately or `null`), `agent_response` (original reply), and `tts_input` (exact text submitted for speech). `call` is a local log sequence, not a session credential; `turn` counts utterances within it. Look for `(INTERRUPT)` in `interrupt_context` on the follow-up turn to see the playback estimate and cutoff phrase when available. Docker may retain stdout. Omit the flag and recreate the demo to turn tracing off.
 
 The interruption marker can include the interrupted reply ID and its playhead (`X-Interrupted-Reply`, `X-Played-Ms`, optional `X-Duration-Ms`). The browser snapshots these before aborting, and sends a duration only for a complete media source. The server uses only the matching call’s last spoken text. It annotates the caller message with the playback percentage and the last ten words up to the estimated cutoff (fewer at the start). Without full duration, progress is explicitly approximate, based on elapsed time at 2.5 words/second. Word positions are estimates even with a known duration: TTS provides no word timestamps. The unplayed tail is omitted from the annotation; the previously accepted chat turn is not rewritten.
 
