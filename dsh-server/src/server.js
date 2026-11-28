@@ -28,6 +28,15 @@ import {
   setOutage,
   visitWindows,
 } from "./synth.js";
+import {
+  listPotentials,
+  listSignals,
+  loadSignals,
+  looksLikeProblem,
+  notifySkynet,
+  recordSignal,
+  saveSignals,
+} from "./signals.js";
 import { CATEGORY, decodeDshMessage, decodeIngressMessage, encodeDshHistory, encodeIngressMessage } from "./wire.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -38,6 +47,9 @@ const DSH_HOME = process.env.SKAI_DSH_HOME ?? join(ROOT, "var", "dsh-home");
 const AGENT_CWD = process.env.AGENT_CWD ?? join(ROOT, "var", "agent-workspace");
 const VAR = join(ROOT, "var");
 const OUTAGES_FILE = join(VAR, "outages.json");
+const SIGNALS_FILE = join(VAR, "signals.json");
+const SKYNET_OUTBOX = join(VAR, "skynet-outbox.jsonl");
+const BOOT_PREFIX = ":"; // session ids are `${BOOT}:${uid}` or `${BOOT}:voice:${uid}`
 const BODY_LIMIT = 25 * 1024 * 1024;
 const BOOT = Date.now().toString(36);
 
@@ -295,6 +307,7 @@ function json(response, status, payload) {
 }
 
 await loadOutages(OUTAGES_FILE);
+await loadSignals(SIGNALS_FILE);
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
@@ -379,6 +392,8 @@ const server = createServer(async (request, response) => {
     if (request.method === "GET" && url.pathname === "/v1/facts/billing") return json(response, 200, billing());
     if (request.method === "GET" && url.pathname === "/v1/visit/windows") return json(response, 200, visitWindows());
     if (request.method === "GET" && url.pathname === "/v1/ops/outages") return json(response, 200, { outages: listOutages() });
+    if (request.method === "GET" && url.pathname === "/v1/ops/signals") return json(response, 200, { signals: listSignals() });
+    if (request.method === "GET" && url.pathname === "/v1/ops/potential-outages") return json(response, 200, { potential_outages: listPotentials() });
     if (request.method === "POST" && url.pathname === "/v1/ops/outages") {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
       if (!payload.street || !payload.house || !payload.from || !payload.until) {
@@ -397,7 +412,32 @@ const server = createServer(async (request, response) => {
     if (request.method === "GET" && url.pathname.startsWith("/v1/facts/")) {
       const kind = url.pathname.split("/").pop();
       const args = Object.fromEntries(url.searchParams);
-      if (kind === "address") return json(response, 200, lookupAddress(args));
+      if (kind === "address") {
+        const result = lookupAddress(args);
+        const session = String(args.session ?? "");
+        const voiceUid = session.includes(":voice:") ? session.slice(session.indexOf(":voice:") + 7) : null;
+        if (voiceUid && result.known) {
+          const voiceSession = byUid(`voice:${voiceUid}`);
+          const last = [...voiceSession.history].reverse().find((message) => message.client);
+          if (last && looksLikeProblem(last.text)) {
+            const signal = recordSignal({
+              address_key: result.address_ref,
+              street: result.street,
+              house: result.house,
+              apartment: args.apartment,
+              channel: "voice",
+              note: last.text.slice(0, 200),
+            });
+            await saveSignals(SIGNALS_FILE);
+            if (signal.potential) {
+              await notifySkynet(SKYNET_OUTBOX, { type: "potential_outage", ...signal.potential });
+              await audit({ kind: "potential_outage", uid: voiceUid, ...signal.potential });
+              process.stderr.write(`potential outage: ${signal.potential.street} ${signal.potential.house} (${signal.potential.apartment_count} flats)\n`);
+            }
+          }
+        }
+        return json(response, 200, result);
+      }
       if (kind === "tariffs") return json(response, 200, listTariffs(args));
       if (kind === "router") return json(response, 200, routerVerdict(args));
       return json(response, 404, { error: "unknown_fact" });

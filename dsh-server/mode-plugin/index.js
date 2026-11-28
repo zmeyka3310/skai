@@ -70,7 +70,7 @@ function makeTool(name, description, parameters, run) {
     description,
     parameters,
     output: { schema: { type: "string" }, render: (_args, value) => text(value) },
-    execute: async (args) => JSON.stringify(await run(args)),
+    execute: async (args, exec) => JSON.stringify(await run(args, exec)),
   });
 }
 
@@ -78,7 +78,9 @@ export async function apply(ctx, config) {
   const apiBase = String(config.apiBase ?? "http://127.0.0.1:8099").replace(/\/$/, "");
 
 
-  const get = async (path) => {
+  const sessionOf = (exec) => exec?.agent?.session?.id ?? exec?.sessionId ?? "";
+
+  const get = async (path, exec) => {
     const response = await fetch(`${apiBase}${path}`);
     if (!response.ok) throw new Error(`${path} -> ${response.status}`);
     return response.json();
@@ -102,7 +104,7 @@ export async function apply(ctx, config) {
         house: { type: "string", required: true, description: "Номер дома." },
         apartment: { type: "string", description: "Квартира, если названа." },
       },
-      (args) => get(`/v1/facts/address?${new URLSearchParams(args)}`),
+      (args, exec) => get(`/v1/facts/address?${new URLSearchParams({ ...args, session: sessionOf(exec) })}`, exec),
     ),
     makeTool(
       "skai_list_tariffs",
