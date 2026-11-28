@@ -77,6 +77,23 @@ const ASK_ADDRESS = "Подскажите адрес — улица, дом и �
 const decider = new Decider();
 const runtime = new DshRuntime({ dshHome: DSH_HOME, cwd: AGENT_CWD });
 const sessions = new Map(); // uid -> { history: IngressMessage[], closed: boolean }
+const startedAgentSessions = new Set();
+
+/** Session id carries the mode (`<boot>:<MODE>:<key>`); the mode itself never enters the message. */
+async function askAgent({ key, mode, text, image, history }) {
+  const sessionId = `${BOOT}:${mode}:${key}`;
+  let prompt = text;
+  if (!startedAgentSessions.has(sessionId) && history.length > 1) {
+    const recap = history
+      .slice(0, -1)
+      .slice(-6)
+      .map((message) => `${message.client ? "Клиент" : "Ассистент"}: ${message.text}`)
+      .join("\n");
+    if (recap) prompt = `Контекст предыдущего разговора (не пересказывай его пользователю):\n${recap}\n\n${text}`;
+  }
+  startedAgentSessions.add(sessionId);
+  return runtime.ask(sessionId, prompt, image);
+}
 const lastTurns = new Map(); // uid -> what the last turn decided (for the live console)
 let lastInbound = null; // the last turn that arrived through the middleware path
 const middlewareCookies = new Map(); // live uid -> token cookie set by the middleware
@@ -109,7 +126,7 @@ async function answer({ category, text, image, uid, state, channel = "chat" }) {
   if (channel === "voice") {
     // A call is one voice mode: no routing round, no canned replies, the agent answers.
     const startedAt = Date.now();
-    const turn = await runtime.ask(`${BOOT}:${uid}`, text, "VOICE", image);
+    const turn = await askAgent({ key: uid, mode: "VOICE", text, image, history: byUid(uid).history });
     await audit({ kind: "voice_agent", uid, finishReason: turn.finishReason, agentMs: Date.now() - startedAt });
     return { text: turn.text, kind: "agent", mode: "VOICE", intent: null, deciderMs: 0, agentMs: Date.now() - startedAt };
   }
@@ -146,7 +163,7 @@ async function answer({ category, text, image, uid, state, channel = "chat" }) {
   }
 
   const agentStarted = Date.now();
-  const turn = await runtime.ask(`${BOOT}:${uid}`, text, mode, image);
+  const turn = await askAgent({ key: uid, mode, text, image, history: byUid(uid).history });
   await audit({
     kind: "agent",
     uid,

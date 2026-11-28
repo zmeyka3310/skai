@@ -150,10 +150,9 @@ export class DshRuntime {
   }
 
   /** One turn: a trusted mode directive followed by the user's message. */
-  async ask(sessionId, text, mode, imageBase64, category) {
+  async ask(sessionId, text, imageBase64) {
     await this.start();
-    const contentBlocks = [{ type: "text", text: `[SKAI_MODE ${mode}]` }];
-    if (category) contentBlocks.push({ type: "text", text: `[SKAI_CATEGORY ${category}]` });
+    const contentBlocks = [];
     if (imageBase64) contentBlocks.push({ type: "image", data: imageBase64, mimeType: "image/jpeg" });
     contentBlocks.push({ type: "text", text });
     const completed = new Promise((resolve) => this.waiters.set(String(sessionId), { resolve }));

@@ -12,9 +12,7 @@ export const name = "skai-mode";
 export const inject = ["tools", "systemPrompt"];
 
 const BASE = `Ты — Скай, помощник интернет-провайдера SkyNet. Провайдер работает только в Санкт-Петербурге.
-Каждый ход начинается со служебных строк от стены, это не текст пользователя: не цитируй их и не
-упоминай. [SKAI_MODE X] задаёт режим или канал хода, [SKAI_CATEGORY Y] (если есть) — тему хода.
-Режимы:
+Текущий режим задан этим системным промптом, в сообщениях пользователя его нет. Режимы:
 
 SALES — подключение. Первым делом проверь возможность подключения по адресу (улица, дом, квартира).
 Дальше: показывай только те тарифы, которые доступны по этому адресу; недоступные не перечисляй
@@ -75,7 +73,12 @@ const VOICE = `Это голосовой канал: живой телефонн
 описать проблему максимально подробно, чтобы позвать специалиста из правильного отдела, и только
 после описания переходи к передаче.`;
 
-const PROMPT = `${BASE}\n\n${VOICE}`;
+const PROMPTS = {
+  SALES: `${BASE}\n\nТекущий режим: SALES (подключение).`,
+  TECH_SUPPORT: `${BASE}\n\nТекущий режим: TECH_SUPPORT (техническая проблема).`,
+  BILLING: `${BASE}\n\nТекущий режим: BILLING (биллинг существующего клиента).`,
+  VOICE: `${BASE}\n\n${VOICE}\n\nТекущий режим: VOICE (голосовой звонок).`,
+};
 
 function text(value) {
   return [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }];
@@ -188,5 +191,42 @@ export async function apply(ctx, config) {
     exec.name.startsWith("skai_") ? undefined : "В этом сервисе доступны только доменные инструменты SkyNet.",
   );
 
-  ctx.systemPrompt.section({ name: "skai:mode", order: 300, text: PROMPT });
+  // Same shape as plan mode: one runtime-wide prompt section whose text depends on the session's
+  // mode. The mode is seeded from the session id (`<boot>:<MODE>:<key>`), so the SDK client never
+  // has to put it into a message, and `/mode` can switch it inside interactive clients.
+  const parseMode = (sessionId) => {
+    const match = /:([A-Z][A-Z_]*):/u.exec(String(sessionId ?? ""));
+    return match?.[1] && PROMPTS[match[1]] ? match[1] : "SALES";
+  };
+  const sessionModes = new WeakMap();
+
+  ctx.systemPrompt.section({
+    name: "skai:mode",
+    order: 300,
+    text: (context) => {
+      if (!context.agent) return "";
+      return PROMPTS[sessionModes.get(context.agent.session) ?? parseMode(context.agent.session?.id)] ?? PROMPTS.SALES;
+    },
+  });
+
+  ctx.on("agent/created", ({ agent }) => {
+    sessionModes.set(agent.session, parseMode(agent.session?.id));
+  });
+
+  ctx.inject(["commands"], (commandCtx) => {
+    commandCtx.commands.register({
+      definitionId: "skai:mode",
+      name: "mode",
+      description: "Switch the SkyNet mode: SALES, TECH_SUPPORT, BILLING or VOICE",
+      input: { hint: "SALES|TECH_SUPPORT|BILLING|VOICE" },
+      handler: ({ agent, rawInput }) => {
+        const mode = rawInput.trim().toUpperCase();
+        if (!PROMPTS[mode]) {
+          return { kind: "error", text: `Неизвестный режим: ${rawInput.trim() || "(пусто)"}. Доступны: ${Object.keys(PROMPTS).join(", ")}.` };
+        }
+        sessionModes.set(agent.session, mode);
+        return { kind: "success", text: `Режим: ${mode}.` };
+      },
+    });
+  });
 }
