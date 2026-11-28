@@ -29,6 +29,7 @@ check_config() {
   # Compose parses dotenv and merges service settings. Keep the resolved secrets off stdout/stderr.
   "${compose[@]}" --profile autoupdate config --format json 2>/dev/null | python3 -c '
 import json, re, sys
+from urllib.parse import urlsplit
 
 try:
     services = json.load(sys.stdin)["services"]
@@ -42,6 +43,15 @@ for source, key, env in [("middleware/.env", "OPENROUTER_API_KEY", middleware),
                          ("dsh-server/.env", "DEEPSEEK_API_KEY", dsh)]:
     if not (env.get(key) or "").strip():
         errors.append(f"Set {key} in {source}.")
+try:
+    decider = urlsplit(dsh.get("DECIDER_URL") or "")
+    openrouter = (decider.scheme == "https" and decider.hostname == "openrouter.ai"
+                  and decider.port in (None, 443))
+except ValueError:
+    errors.append("Set a valid DECIDER_URL in dsh-server/.env.")
+    openrouter = False
+if openrouter and not (dsh.get("DECIDER_API_KEY") or dsh.get("OPENROUTER_API_KEY") or "").strip():
+    errors.append("Set DECIDER_API_KEY or OPENROUTER_API_KEY in dsh-server/.env for the OpenRouter decider.")
 if (middleware.get("DSH_API_TOKEN") or "") != (dsh.get("DSH_API_TOKEN") or ""):
     errors.append("DSH_API_TOKEN must match in middleware/.env and dsh-server/.env, or be unset in both.")
 rule = services["dozzle"]["labels"]["traefik.http.routers.skai-dozzle.rule"]
