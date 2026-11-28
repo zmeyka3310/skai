@@ -13,6 +13,7 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Decider } from "./decider.js";
@@ -24,6 +25,7 @@ import {
   listOutages,
   listTariffs,
   loadOutages,
+  districtStats,
   loadCoverage,
   lookupAddress,
   routerVerdict,
@@ -525,7 +527,10 @@ const reports = incidentReports(join(dirname(OUTAGES_FILE), 'incident-reports.sq
 await loadOutages(OUTAGES_FILE);
 await loadSignals(SIGNALS_FILE);
 const routerRows = await loadRouters(join(ROOT, "data", "routers.csv"));
-const coverageRows = await loadCoverage(join(ROOT, "data", "coverage.json"));
+const coveragePath = ["coverage.json", "coverage.json.gz"]
+  .map((name) => join(ROOT, "data", name))
+  .find((path) => existsSync(path));
+const coverageRows = coveragePath ? await loadCoverage(coveragePath) : 0;
 await loadConfig(CONFIG_FILE);
 await saveSignals(SIGNALS_FILE);
 await analytics.start();
@@ -631,6 +636,7 @@ const server = createServer(async (request, response) => {
         coverage: coverageRows });
     }
     // Tool-facing synthetic data (the mode agents call these).
+    if (request.method === "GET" && url.pathname === "/v1/facts/districts") return json(response, 200, { districts: districtStats() });
     if (request.method === "GET" && url.pathname === "/v1/facts/billing") return json(response, 200, billing());
     if (request.method === "GET" && url.pathname === "/v1/visit/windows") return json(response, 200, requests.windows());
     if (request.method === "GET" && url.pathname === "/v1/ops/config") return json(response, 200, getConfig());

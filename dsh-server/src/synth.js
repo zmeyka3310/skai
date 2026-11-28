@@ -19,6 +19,19 @@ const TYPE_WORDS = /(^|\s)(проспект|пр|улица|ул|переуло�
 const streetCore = (street) => streetNorm(street).replace(TYPE_WORDS, " ").replace(/\s+/g, " ").trim();
 
 /** Tolerant address match: "Невский 28" and "Невский проспект, 28" are the same house. */
+// With the full city there are 100k+ houses: bucket by house number so a lookup stays O(1)-ish.
+let byNumber = new Map();
+let streetDistricts = new Map();
+const reindex = () => {
+  byNumber = new Map();
+  for (const [houseKey, entry] of HOUSES) {
+    const number = String(entry.house).trim().toLowerCase();
+    const bucket = byNumber.get(number) ?? [];
+    bucket.push([houseKey, entry]);
+    byNumber.set(number, bucket);
+  }
+};
+
 const findHouse = (street, house) => {
   const number = String(house).trim().toLowerCase();
   const core = streetCore(street);
@@ -42,7 +55,9 @@ let HOUSES = new Map(HOUSE_LIST.map((house) => [key(house.street, house.house), 
 /** Load the generated city coverage (districts -> quarters -> houses) on top of the demo set. */
 export async function loadCoverage(file) {
   const { readFile } = await import("node:fs/promises");
-  const parsed = JSON.parse(await readFile(file, "utf8"));
+  const raw = await readFile(file);
+  const text = file.endsWith(".gz") ? (await import("node:zlib")).gunzipSync(raw).toString("utf8") : raw.toString("utf8");
+  const parsed = JSON.parse(text);
   const merged = new Map(HOUSES);
   for (const district of parsed.districts ?? []) {
     for (const quarter of district.quarters ?? []) {
@@ -64,6 +79,17 @@ export async function loadCoverage(file) {
     }
   }
   HOUSES = merged;
+  reindex();
+  streetDistricts = new Map();
+  for (const entry of HOUSES.values()) {
+    if (!entry.district) continue;
+    streetDistricts.set(streetCore(entry.street), {
+      district: entry.district,
+      quarter: entry.quarter ?? null,
+      ring: entry.ring ?? null,
+      distance_km: entry.distance_km ?? null,
+    });
+  }
   return HOUSES.size;
 }
 export const isKnownBuildingKey = value => HOUSES.has(value);
@@ -157,7 +183,26 @@ export function lookupAddress({ street, house, apartment }) {
   const k = found?.key ?? key(street, house);
   const houseInfo = found?.entry;
   const outage = houseInfo ? activeOutage(k) : null;
-  if (!houseInfo) return { known: false, address_ref: null, street, house, apartment: apartment ?? null };
+  if (!houseInfo) {
+    const area = streetDistricts.get(streetCore(street));
+    if (area) {
+      // The exact house is unknown, but the street belongs to a district: answer at district level.
+      const stats = districtStats().find((item) => item.district === area.district);
+      return {
+        known: false,
+        address_ref: null,
+        street,
+        house,
+        apartment: apartment ?? null,
+        district: area.district,
+        quarter: area.quarter,
+        district_known: true,
+        district_coverage: stats ?? null,
+        hint: "точный дом не найден в базе; известен район — можно ответить по району",
+      };
+    }
+    return { known: false, address_ref: null, street, house, apartment: apartment ?? null };
+  }
   const tariffs = TARIFFS.filter((t) => houseInfo.status === "connected" && t.technology === houseInfo.technology && t.mbps <= houseInfo.max_mbps);
   return {
     known: true,
@@ -204,4 +249,34 @@ export function billing() {
       { title: "Квитанции", url: "https://lk.skynet.example/receipts" },
     ],
   };
+}
+/** Aggregate coverage per district: counts, technologies, in-progress share. */
+export function districtStats() {
+  const buckets = new Map();
+  for (const entry of HOUSES.values()) {
+    if (!entry.district) continue;
+    const bucket = buckets.get(entry.district) ?? {
+      district: entry.district,
+      ring: entry.ring ?? null,
+      distance_km: entry.distance_km ?? null,
+      houses: 0,
+      connected: 0,
+      in_progress: 0,
+      none: 0,
+      fiber: 0,
+      twisted: 0,
+    };
+    bucket.houses += 1;
+    if (entry.status === "connected") bucket.connected += 1;
+    if (entry.status === "in_progress") bucket.in_progress += 1;
+    if (entry.status === "none") bucket.none += 1;
+    if (entry.technology === "fiber") bucket.fiber += 1;
+    if (entry.technology === "twisted") bucket.twisted += 1;
+    buckets.set(entry.district, bucket);
+  }
+  return [...buckets.values()].map((bucket) => ({
+    ...bucket,
+    connected_share: bucket.houses ? Math.round((bucket.connected / bucket.houses) * 100) / 100 : 0,
+    in_progress_share: bucket.houses ? Math.round((bucket.in_progress / bucket.houses) * 100) / 100 : 0,
+  }));
 }
