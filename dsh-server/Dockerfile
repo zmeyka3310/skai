@@ -23,6 +23,7 @@ RUN node scripts/bootstrap.mjs
 
 COPY --chown=node:node package.json ./
 COPY --chown=node:node src/*.js ./src/
+COPY --chown=node:node data/ ./data/
 
 EXPOSE 8099
 CMD ["node", "src/server.js"]

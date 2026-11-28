@@ -43,6 +43,7 @@ import {
   analyticsSignals,
   signalSettings,
 } from "./signals.js";
+import { loadRouters } from "./routers.js";
 import { analyticsWriter } from "./analytics.js";
 import { conversationWriter } from "./conversations.js";
 import { matchesReportAddress, updateReportAddress } from "./report-address.js";
@@ -424,6 +425,7 @@ function json(response, status, payload) {
 
 await loadOutages(OUTAGES_FILE);
 await loadSignals(SIGNALS_FILE);
+const routerRows = await loadRouters(join(ROOT, "data", "routers.csv"));
 await saveSignals(SIGNALS_FILE);
 await analytics.start();
 await analytics.outages(listOutages());
@@ -519,7 +521,7 @@ const server = createServer(async (request, response) => {
       return json(response, result.status, { ...result.body, category, classifier });
     }
     if (request.method === "GET" && url.pathname === "/health") {
-      return json(response, 200, { status: "ok", decider: await decider.health(), modes: [...AGENT_CATEGORIES] });
+      return json(response, 200, { status: "ok", decider: await decider.health(), modes: [...AGENT_CATEGORIES], routers: routerRows });
     }
     // Tool-facing synthetic data (the mode agents call these).
     if (request.method === "GET" && url.pathname === "/v1/facts/billing") return json(response, 200, billing());

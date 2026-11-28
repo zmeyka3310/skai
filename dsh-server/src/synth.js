@@ -37,6 +37,8 @@ const HOUSE_LIST = [
   { street: "Садовая улица", house: "12", area: "Адмиралтейский", status: "none", technology: null, max_mbps: null, eta: null },
   { street: "улица Рубинштейна", house: "7", area: "Центральный", status: "out_of_coverage", technology: null, max_mbps: null, eta: null },
 ];
+import { SKYNET_ROUTER, verdictFor } from "./routers.js";
+
 const HOUSES = new Map(HOUSE_LIST.map((house) => [key(house.street, house.house), house]));
 export const isKnownBuildingKey = value => HOUSES.has(value);
 
@@ -47,12 +49,7 @@ const TARIFFS = [
   { id: "legacy-100", name: "Легаси", mbps: 100, technology: "twisted", price: 390, promo: null },
 ];
 
-const ROUTERS = [
-  { model: "TP-Link Archer C6", ports_mbps: 100, wifi: "Wi-Fi 5", verdict: "limited", reason: "порты 100 Мбит ограничат гигабитный тариф" },
-  { model: "Keenetic Giga", ports_mbps: 1000, wifi: "Wi-Fi 6", verdict: "ok", reason: null },
-  { model: "TP-Link EC220-G5", ports_mbps: 100, wifi: "Wi-Fi 5", verdict: "limited", reason: "порты 100 Мбит ограничат тариф быстрее 100 Мбит" },
-  { model: "Роутер SkyNet", ports_mbps: 1000, wifi: "Wi-Fi 6", verdict: "ok", reason: null, skynet: true },
-];
+
 
 // Outages are demo data with an explicit window. Only a window that covers "now" is reported:
 // a finished outage must not come back as an invented story about "yesterday's works".
@@ -130,7 +127,7 @@ export function lookupAddress({ street, house, apartment }) {
     address_ref: ref(houseInfo.street, houseInfo.house),
     ...houseInfo,
     apartment: apartment ?? null,
-    skynet_router: ROUTERS.find((r) => r.skynet),
+    skynet_router: SKYNET_ROUTER,
     tariffs_available: tariffs.map((t) => t.id),
     promo_house: Boolean(TARIFFS.find((t) => t.promo?.scope?.includes(k))),
     outage,
@@ -158,15 +155,9 @@ export function listTariffs({ address_ref }) {
 }
 
 export function routerVerdict({ model, tariff_id }) {
-  const normalized = String(model).toLowerCase();
-  const known = ROUTERS.find((r) => normalized.includes(r.model.toLowerCase()) || r.model.toLowerCase().includes(normalized));
-  if (!known) return { model, verdict: "unknown", reason: "модель не найдена в справочнике", skynet_router: ROUTERS.find((r) => r.skynet) };
-  const tariff = TARIFFS.find((t) => t.id === tariff_id);
-  if (tariff && tariff.mbps > known.ports_mbps) {
-    return { ...known, verdict: "limited", reason: `порты ${known.ports_mbps} Мбит ограничат тариф ${tariff.mbps} Мбит`, skynet_router: ROUTERS.find((r) => r.skynet) };
-  }
-  return { ...known, tariff_id: tariff_id ?? null, skynet_router: ROUTERS.find((r) => r.skynet) };
+  return verdictFor({ model, tariff_id, tariffs: TARIFFS });
 }
+
 
 export function billing() {
   return {
