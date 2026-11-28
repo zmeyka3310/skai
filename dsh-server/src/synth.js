@@ -1,6 +1,7 @@
 /** Deterministic synthetic SkyNet domain for the demo; unknown addresses are labelled by the decider. */
 import { closeSync, fsyncSync, openSync, writeFileSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 
 const streetNorm = (street) =>
   String(street)
@@ -120,11 +121,14 @@ let outages = [];
 const isActive = (outage, now = Date.now()) => {
   const from = Date.parse(outage.from);
   const until = Date.parse(outage.until);
-  return Number.isFinite(from) && Number.isFinite(until) && from <= now && now < until;
+  return from <= now && (outage.until === null || now < until);
 };
 
 export function activeOutage(addressKey, now = Date.now()) {
-  return outages.find((outage) => outage.address_key === addressKey && isActive(outage, now)) ?? null;
+  const row = outages.find((outage) => outage.address_key === addressKey && isActive(outage, now));
+  if (!row) return null;
+  const { report_ids, id, ...facts } = row;
+  return facts;
 }
 
 export function listOutages(now = Date.now()) {
@@ -138,8 +142,13 @@ export async function loadOutages(file) {
     if (!Array.isArray(parsed)) throw new Error('Invalid outage snapshot');
     outages = parsed.flatMap(row => {
       const building = HOUSES.get(row?.address_key);
-      if (!building || typeof row.from !== 'string' || typeof row.until !== 'string' || !(Date.parse(row.from) < Date.parse(row.until))) return [];
-      return [{ ...row, street: building.street, house: building.house, from: new Date(row.from).toISOString(), until: new Date(row.until).toISOString() }];
+      const from = Date.parse(row?.from), until = Date.parse(row?.until);
+      if (!building || typeof row.from !== 'string' || !Number.isFinite(from) || !(row.until === null || (typeof row.until === 'string' && until >= from))) return [];
+      const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+      const id = uuid.test(row.id) || /^legacy_[0-9a-f]{64}$/.test(row.id) ? row.id : `legacy_${createHash('sha256').update(JSON.stringify([row.address_key, row.from])).digest('hex')}`;
+      const { report_ids, ...fields } = row;
+      return [{ ...fields, id, ...(Array.isArray(report_ids) ? { report_ids: report_ids.filter(r => typeof r === 'string' && r.startsWith('inc_') && uuid.test(r.slice(4))) } : {}),
+        street: building.street, house: building.house, from: new Date(from).toISOString(), until: row.until === null ? null : new Date(until).toISOString() }];
     });
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
@@ -160,7 +169,9 @@ export function setOutage(file, { street, house, from, until, scope, services })
   const found = findHouse(street, house);
   if (!found || !(Date.parse(from) < Date.parse(until))) return null;
   const addressKey = found.key;
+  if (outages.some(row => row.address_key === addressKey && row.report_ids && row.until === null)) return null;
   const outage = {
+    id: randomUUID(),
     address_key: addressKey,
     street: found.entry.street,
     house: found.entry.house,
@@ -170,14 +181,39 @@ export function setOutage(file, { street, house, from, until, scope, services })
     services: services ?? ["интернет"],
     eta_known: true,
   };
-  commitOutages(file, [...outages.filter((item) => item.address_key !== addressKey), outage]);
+  commitOutages(file, [...outages.filter((item) => item.report_ids || item.address_key !== addressKey), outage]);
   return outage;
 }
 
 export function clearOutage(file, address_key) {
   const before = outages.length;
-  commitOutages(file, address_key ? outages.filter((item) => item.address_key !== address_key) : []);
+  commitOutages(file, outages.filter(item => item.report_ids || (address_key && item.address_key !== address_key)));
   return before - outages.length;
+}
+
+// Sync read/modify/commit under the single-writer lock. No pending promotion can
+// be lost between committing an incident and marking its source report promoted.
+export function changeIncident(file, { action, address_key, report_id, id }, now = Date.now()) {
+  const at = new Date(now).toISOString();
+  if (action === 'finish') {
+    const row = outages.find(o => o.id === id);
+    if (!row) return { code: 404 };
+    if (!isActive(row, now)) return { code: 409 };
+    commitOutages(file, outages.map(o => o === row ? { ...row, until: at, eta_known: false, report_ids: row.report_ids ?? [] } : o));
+    return { code: 200, id };
+  }
+  const linked = report_id && outages.find(row => row.report_ids?.includes(report_id));
+  if (linked) return { code: 200, id: linked.id };
+  const building = HOUSES.get(address_key);
+  if (!building) return { code: 400 };
+  const active = outages.find(o => o.address_key === address_key && isActive(o, now));
+  if (active && !report_id) return { code: 409 };
+  if (outages.some(o => o.address_key === address_key && Date.parse(o.from) > now)) return { code: 409 };
+  const incident = { ...(active ?? { id: randomUUID(), address_key, street: building.street, house: building.house,
+    from: at, services: ['интернет'], scope: 'весь дом' }), until: null, eta_known: false,
+    report_ids: [...(active?.report_ids ?? []), ...(report_id ? [report_id] : [])] };
+  commitOutages(file, [incident, ...outages.filter(o => o !== active)]);
+  return { code: active ? 200 : 201, id: incident.id };
 }
 
 const ref = (street, house) => `addr_${Buffer.from(key(street, house)).toString("base64url")}`;

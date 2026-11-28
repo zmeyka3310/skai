@@ -20,8 +20,10 @@ export function incidentReports(file) {
     address_key TEXT NOT NULL, symptom TEXT NOT NULL, severity TEXT NOT NULL)`);
   const insert = db.prepare('INSERT INTO reports VALUES (?, ?, ?, ?, ?)');
   const latest = db.prepare('SELECT * FROM reports ORDER BY rowid DESC LIMIT 100');
+  const lookup = db.prepare('SELECT address_key FROM reports WHERE id=?');
   return {
     latest: () => latest.all(),
+    building: id => lookup.get(id)?.address_key,
     record(payload) {
       const address = uniqueBuildingKey(payload?.address_ref);
       const severity = payload?.severity ?? 'medium';
@@ -34,14 +36,16 @@ export function incidentReports(file) {
 }
 
 // This listener shares neither routes nor credentials with the general DSH API.
-export async function listenIncidentDesk(socket, { reports, listOutages, publish }) {
+export async function listenIncidentDesk(socket, { reports, listOutages, change }) {
   const buildings = deskBuildings();
   const server = createServer(async (req, res) => {
     const send = (code, value) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
     try {
       if (req.method === 'GET' && req.url === '/desk') {
-        const outages = listOutages().map(({ address_key, from, until, active }) => ({ address_key, from, until, active }));
-        return send(200, { buildings, reports: reports.latest(), outages });
+        const rows = listOutages();
+        const promoted = new Map(rows.flatMap(o => (o.report_ids ?? []).map(r => [r, o.id])));
+        const outages = rows.map(({ id, address_key, from, until, active }) => ({ id, address_key, from, until, active }));
+        return send(200, { buildings, reports: reports.latest().map(r => ({ ...r, incident_id: promoted.get(r.id) ?? null })), outages });
       }
       if (req.method !== 'POST' || req.url !== '/outages') return send(404, {});
       const chunks = []; let bytes = 0;
@@ -51,11 +55,14 @@ export async function listenIncidentDesk(socket, { reports, listOutages, publish
       }
       let input;
       try { input = JSON.parse(Buffer.concat(chunks)); } catch { return send(400, {}); }
-      const building = buildings.find(b => b.address_key === input?.address_key);
-      const now = new Date(), end = new Date(input?.until);
-      if (!building || !(end > now) || end.toISOString() !== input.until) return send(400, {});
-      await publish({ ...building, from: now.toISOString(), until: input.until });
-      send(201, { status: 'confirmed' });
+      const field = { create: 'address_key', promote: 'report_id', finish: 'id' }[input?.action];
+      if (typeof field !== 'string' || typeof input[field] !== 'string' || Object.keys(input).length !== 2) return send(400, {});
+      if (input.action === 'promote') {
+        input.address_key = reports.building(input.report_id);
+        if (!input.address_key) return send(404, {});
+      }
+      const { code, id } = await change(input);
+      send(code, { id });
     } catch { send(503, {}); }
   });
   const entry = await lstat(socket).catch(error => { if (error.code !== 'ENOENT') throw error; });

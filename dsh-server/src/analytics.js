@@ -60,7 +60,7 @@ export function analyticsWriter(dir, { demo = false, clock = () => new Date(), o
         const key = address(row.address_key);
         const from = validDate(row.from);
         const until = validDate(row.until);
-        return key && from && until ? [{ address: key, from, until, etaKnown: row.eta_known === true }] : [];
+        return key && from && (row.until === null || until) ? [{ address: key, from, until, etaKnown: until !== null && row.eta_known === true }] : [];
       }));
     },
     signals(rows, threshold, windowHours) {
