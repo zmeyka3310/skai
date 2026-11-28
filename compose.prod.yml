@@ -2,6 +2,17 @@
 name: skai
 
 services:
+  frontend:
+    build: !reset null
+    image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-frontend:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
+    restart: unless-stopped
+    labels:
+      traefik.docker.network: skai-ingress
+      traefik.http.routers.skai-frontend.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && (Path(`/`) || Path(`/inject.js`))'
+      traefik.http.routers.skai-frontend.entrypoints: websecure
+      traefik.http.routers.skai-frontend.tls.certresolver: letsencrypt
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: skai
   middleware:
     build: !reset null
     image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-middleware:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
