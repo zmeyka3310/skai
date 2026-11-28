@@ -10,72 +10,42 @@ const fragment = `
 precision highp float;
 uniform vec2 uRes;
 uniform float uTime;
-uniform sampler2D uWater;
+uniform vec2 uVoice;  // caller, agent
+uniform vec2 uTravel;
+
+// Twist coordinates around a broad moving pivot, fading to an undisturbed
+// field at its edges. These are color coordinates, not a lit surface.
+vec2 curl(vec2 p, vec2 pivot, float amount) {
+  vec2 d = p - pivot;
+  float angle = amount * exp(-2.2 * dot(d, d));
+  float c = cos(angle), s = sin(angle);
+  return pivot + vec2(c*d.x - s*d.y, s*d.x + c*d.y);
+}
 
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
-  vec2 p = (uv - .5) * uRes / max(uRes.x, uRes.y);
+  vec2 extent = uRes / max(uRes.x, uRes.y);
+  vec2 p = (uv - .5) * extent;
+  vec2 caller = vec2(.36, -.33) * extent;
+  vec2 agent = -caller;
   float t = uTime;
-  // Long swells carry the smaller, simulated capillary waves. The texture
-  // stores signed surface slopes; linear filtering keeps the mesh invisible.
-  vec2 slope = (texture2D(uWater, uv).rg * 255.0 - 128.0) / 64.0;
-  slope += vec2(.25,.11)*cos(dot(p,vec2(7.,3.)) + .32*t + .85*sin(5.*p.y-.19*t));
-  slope += vec2(-.10,.18)*sin(dot(p,vec2(-5.,9.)) - .24*t);
-  // Short oblique swells break up the long reflection into moving facets.
-  float drift = 1.3*sin(dot(p,vec2(5.,-3.))+.21*t);
-  slope += vec2(.038,.082)*cos(dot(p,vec2(16.,31.))+drift-.68*t);
-  slope += vec2(-.032,.026)*cos(dot(p,vec2(-43.,23.))-drift+.93*t);
-  vec3 normal = normalize(vec3(-slope, 1.));
-  vec3 ray = reflect(normalize(vec3(.18,-.46,-1.)),normal);
-  // An elongated studio light reflected in the crests, with a narrower
-  // silver rim and blue-black troughs. No texture assets or screen overlays.
-  float ribbon = ray.y + .44*ray.x - .12*sin(4.*ray.x+.09*t);
-  float soft = exp(-3.6*ribbon*ribbon);
-  float rim = exp(-125.*ribbon*ribbon);
-  float fill = smoothstep(-.9,.7,ray.x-ray.y);
-  float fresnel = pow(1.-max(0., dot(normal,normalize(vec3(-.18,.46,1.)))), 2.);
-  vec3 color = vec3(.055,.072,.086) + soft*vec3(.29,.34,.38)
-             + rim*vec3(.42,.43,.43) + fill*.05 + fresnel*.3;
+  vec2 drift = sin(uTravel + vec2(.24, .19)*t);
+  p = curl(p, caller + vec2(-.16,.12)*uVoice.x, .32*drift.x + 2.35*uVoice.x);
+  p = curl(p, agent + vec2(.17,-.14)*uVoice.y, -.38*drift.y - 2.65*uVoice.y);
+
+  // Broad asymmetric folds share a middle tone. One edge can cross the
+  // other without leaving an outline, a ripple, or a pair of circular blobs.
+  float bend = .18*sin(4.2*p.y + .65*drift.y) + .10*sin(5.8*p.x - .23*t);
+  float seam = p.y - .52*p.x + bend + .09*drift.y;
+  float pearl = smoothstep(-.18, .44, seam + .24*uVoice.y);
+  float graphite = smoothstep(-.22, .13, -seam + .16*sin(4.*p.x + drift.x) + .32*uVoice.x);
+  float veil = smoothstep(-.28,.42,p.x + .55*p.y + .24*drift.x - .25);
+  vec3 ink = vec3(.036,.038,.042);
+  vec3 color = mix(ink, vec3(.85,.86,.88), pearl);
+  color = mix(color, vec3(.59,.57,.56), graphite*veil*(.4 + .6*uVoice.x));
   gl_FragColor = vec4(color,1.);
 }
 `;
-
-// Fixed-step height-field wave equation. The Courant coefficient (0.42)
-// stays below the 2-D stability limit (0.5); damping absorbs energy at edges.
-export function water(width, height) {
-  const size = width * height;
-  let current = new Float32Array(size), previous = new Float32Array(size);
-  const drag = new Float32Array(size);
-  const pixels = new Uint8Array(size * 4).fill(128);
-  for (let y = 1; y < height-1; y++) for (let x = 1; x < width-1; x++) {
-    const edge = Math.min(x,y,width-1-x,height-1-y);
-    drag[y*width+x] = .991 - .11*Math.max(0,1-edge/8)**2;
-  }
-  function push(x, y, force) {
-    const cx = Math.round(x*(width-1)), cy = Math.round(y*(height-1));
-    for (let j=-3; j<=3; j++) for (let i=-3; i<=3; i++) {
-      if (cx+i<1 || cy+j<1 || cx+i>=width-1 || cy+j>=height-1) continue;
-      current[(cy+j)*width+cx+i] += force * Math.exp(-(i*i+j*j)/3.5);
-    }
-  }
-  function step() {
-    for (let y=1; y<height-1; y++) for (let x=1; x<width-1; x++) {
-      const i=y*width+x, h=current[i];
-      const lap=current[i-1]+current[i+1]+current[i-width]+current[i+width]-4*h;
-      previous[i]=h + drag[i]*(h-previous[i]) + .42*lap;
-    }
-    [previous,current]=[current,previous];
-  }
-  function slopes() {
-    for (let y=1; y<height-1; y++) for (let x=1; x<width-1; x++) {
-      const i=y*width+x;
-      pixels[4*i]=Math.max(0,Math.min(255,128+64*(current[i+1]-current[i-1])));
-      pixels[4*i+1]=Math.max(0,Math.min(255,128+64*(current[i+width]-current[i-width])));
-    }
-    return pixels;
-  }
-  return {width,height,push,step,slopes};
-}
 
 const waiting = new Set(['connecting', 'thinking', 'synthesizing']);
 
@@ -100,7 +70,7 @@ function program(gl) {
   const a = gl.getAttribLocation(prog, 'a');
   gl.enableVertexAttribArray(a);
   gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-  const names = ['uRes', 'uTime', 'uWater'];
+  const names = ['uRes', 'uTime', 'uVoice', 'uTravel'];
   return Object.fromEntries(names.map((name) => [name, gl.getUniformLocation(prog, name)]));
 }
 
@@ -122,8 +92,8 @@ export function visual(canvas) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let state = 'idle';
   let mic, out, gl, uniforms, raf;
-  let user = 0, agent = 0, phase = 3, last = 0, debt = 0;
-  let surface, texture;
+  let user = 0, agent = 0, phase = 3, last = 0;
+  let callerTravel = 0, agentTravel = 1;
 
   function frame(now) {
     raf = requestAnimationFrame(frame);
@@ -140,28 +110,17 @@ export function visual(canvas) {
       canvas.width = w; canvas.height = h;
       gl.viewport(0, 0, w, h);
     }
-    const nx = Math.max(16,Math.round(144*w/Math.max(w,h)));
-    const ny = Math.max(16,Math.round(144*h/Math.max(w,h)));
-    if (!surface || surface.width !== nx || surface.height !== ny) {
-      surface = water(nx,ny);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,nx,ny,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-    }
-    // Advance in wall-clock seconds rather than one step per rendered frame.
-    debt += dt;
-    while (debt >= 1/60) {
-      debt -= 1/60;
-      phase += 1/60;
-      const u = follow(user,caller,1/60,.045,.18), a = follow(agent,reply,1/60,.045,.18);
-      surface.push(.77+.05*Math.sin(phase*.7),.23+.04*Math.cos(phase*.8),
-        2.2*(u-user) + .17*u*Math.sin(phase*16.));
-      surface.push(.22+.05*Math.cos(phase*.8),.77+.04*Math.sin(phase*.6),
-        2.2*(a-agent) + .17*a*Math.sin(phase*13.) + (waiting.has(state) ? .018 : .009)*Math.sin(phase*3.));
-      user=u; agent=a;
-      surface.step();
-    }
-    gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,nx,ny,gl.RGBA,gl.UNSIGNED_BYTE,surface.slopes());
-    gl.uniform2f(uniforms.uRes,w,h);
-    gl.uniform1f(uniforms.uTime,phase);
+    user = follow(user, caller, dt, .12, .64);
+    agent = follow(agent, reply, dt, .15, .82);
+    phase += dt * (waiting.has(state) ? .72 : .48);
+    // Accumulate travel so a pause settles into a new composition rather
+    // than rewinding to the pose from before the phrase.
+    callerTravel += dt * 1.35 * user;
+    agentTravel += dt * 1.13 * agent;
+    gl.uniform2f(uniforms.uRes, w, h);
+    gl.uniform1f(uniforms.uTime, phase);
+    gl.uniform2f(uniforms.uVoice, user, agent);
+    gl.uniform2f(uniforms.uTravel, callerTravel, agentTravel);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -175,14 +134,6 @@ export function visual(canvas) {
     try {
       gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, powerPreference: 'low-power' });
       uniforms = gl && program(gl);
-      if (uniforms) {
-        surface = undefined;
-        texture = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D,texture);
-        for (const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
-        for (const filter of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,filter,gl.LINEAR);
-        gl.uniform1i(uniforms.uWater,0);
-      }
     } catch { uniforms = undefined; }
     schedule();
   }
