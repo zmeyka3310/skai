@@ -14,7 +14,7 @@ const dir = await mkdtemp(join(tmpdir(), 'skai-crm-sdk-'));
 const origin = 'http://127.0.0.1:8099'; // port configured in the image's plugin profile
 const { address_ref } = (await import('/app/src/synth.js')).lookupAddress({ street: 'Невский', house: '28' });
 const client = { address_ref, apartment: '3', client_name: 'Демо', phone: '+12025550100' };
-let step = 0, visitId, windows, failure;
+let step = 0, visitId, windows, reportId, failure;
 const provider = createServer(async (req, res) => {
   try {
     const chunks = []; for await (const part of req) chunks.push(part);
@@ -38,6 +38,11 @@ const provider = createServer(async (req, res) => {
       case 5: assert.equal(result.status, 'awaiting_confirmation'); break;
       case 6: name = 'skai_create_lead'; input = { ...client, tariff_id: 'home-500' }; break;
       case 7: assert.equal(result.status, 'awaiting_confirmation'); break;
+      case 8: name = 'skai_lookup_address'; input = { street: 'Невский', house: '28' }; break;
+      case 9: assert.equal(result.outage, null); name = 'skai_create_incident'; input = { address_ref: result.address_ref, symptom: 'slow', severity: 'low' }; break;
+      case 10: reportId = result.id; assert.match(reportId, /^inc_/); break;
+      case 11: name = 'skai_lookup_address'; input = { street: 'Невский', house: '28' }; break;
+      case 12: assert.equal(result.outage.until, until); break;
       default: throw Error('unexpected model call');
     }
     if (name) assert.ok(body.tools.some(tool => tool.name === name), `missing tool ${name}`);
@@ -54,6 +59,7 @@ const provider = createServer(async (req, res) => {
 });
 provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
 const local = `http://127.0.0.1:${provider.address().port}`;
+const until = new Date(Date.now() + 3600000).toISOString();
 const dsh = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, SKAI_VAR_DIR: dir, SKAI_CRM_DIR: join(dir, 'crm'), SKAI_DSH_TURN_TIMEOUT_MS: '10000', PORT: '8099', HOST: '127.0.0.1', DEEPSEEK_API_KEY: 'fixture-only', DSH_INFERENCE_BASE_URL: local, DECIDER_URL: local }, stdio: ['ignore', 'ignore', 'pipe'] });
 try {
   await new Promise((resolve, reject) => {
@@ -76,5 +82,18 @@ try {
     assert.equal(db.prepare('SELECT count(*) AS n FROM requests').get().n, 2);
     assert.equal(db.prepare('SELECT window_id FROM requests WHERE id=?').get(visitId).window_id, windows[1].id);
   } finally { db.close(); }
-  console.log('Native DSH tools passed: book, edit by ID and create lead.');
+  for (const [i, text] of ['Низкая скорость интернета', 'Проверьте ещё раз'].entries()) {
+    if (i) {
+      const response = await fetch(`${origin}/v1/ops/outages`, { method: 'POST', body: JSON.stringify({ street: 'Невский', house: '28', from: new Date(), until }) });
+      assert.equal(response.status, 200);
+    }
+    const response = await fetch(`${origin}/sendMessage`, { method: 'POST', body: encodeDshMessage({ category: 'TECH_SUPPORT', uid: 102n, message: { text, client: true } }) });
+    if (failure) throw failure;
+    assert.equal(response.status, 200);
+  }
+  assert.equal(step, 12);
+  const reports = new DatabaseSync(join(dir, 'incident-reports.sqlite'), { readOnly: true });
+  try { assert.equal(reports.prepare('SELECT symptom FROM reports WHERE id=?').get(reportId).symptom, 'slow'); }
+  finally { reports.close(); }
+  console.log('Native DSH tools passed: booking, edit, lead, incident report and confirmed outage lookup.');
 } finally { dsh.kill(); provider.close(); await rm(dir, { recursive: true, force: true }); }

@@ -26,10 +26,9 @@ import {
   loadOutages,
   lookupAddress,
   routerVerdict,
-  saveOutages,
   setOutage,
-  uniqueBuildingKey,
 } from "./synth.js";
+import { incidentReports, listenIncidentDesk } from './incident-desk.js';
 import { requestRegister } from "./requests.js";
 import {
   listPotentials,
@@ -459,6 +458,8 @@ function json(response, status, payload) {
   response.end(body);
 }
 
+await mkdir(dirname(OUTAGES_FILE), { recursive: true });
+const reports = incidentReports(join(dirname(OUTAGES_FILE), 'incident-reports.sqlite'));
 await loadOutages(OUTAGES_FILE);
 await loadSignals(SIGNALS_FILE);
 const routerRows = await loadRouters(join(ROOT, "data", "routers.csv"));
@@ -570,19 +571,19 @@ const server = createServer(async (request, response) => {
       return url.pathname.endsWith("/signals") ? json(response, 200, { signals: listSignals() }) : json(response, 200, { potential_outages: listPotentials() });
     }
     if (request.method === "POST" && url.pathname === "/v1/ops/outages") {
+      if (!opsAuthorized(request)) return json(response, 401, { error: 'unauthorized' });
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
       if (!payload.street || !payload.house || !payload.from || !payload.until) {
         return json(response, 400, { error: "street, house, from and until are required" });
       }
-      const outage = setOutage(payload);
-      await saveOutages(OUTAGES_FILE);
-      await analytics.outages(listOutages());
+      const outage = await publishOutage(payload);
+      if (!outage) return json(response, 400, { error: 'invalid_outage' });
       return json(response, 200, { outage, outages: listOutages() });
     }
     if (request.method === "DELETE" && url.pathname === "/v1/ops/outages") {
+      if (!opsAuthorized(request)) return json(response, 401, { error: 'unauthorized' });
       const addressKey = url.searchParams.get("address_key") ?? undefined;
-      const removed = clearOutage({ address_key: addressKey });
-      await saveOutages(OUTAGES_FILE);
+      const removed = clearOutage(OUTAGES_FILE, addressKey);
       await analytics.outages(listOutages());
       return json(response, 200, { removed, outages: listOutages() });
     }
@@ -633,12 +634,13 @@ const server = createServer(async (request, response) => {
       return json(response, 200, { status: 'awaiting_confirmation' });
     }
     if (request.method === "POST" && url.pathname === "/v1/incidents") {
-      const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
-      const address = uniqueBuildingKey(payload.address_ref);
-      const id = `inc${Date.now().toString(36)}`;
-      await mkdir(VAR, { recursive: true });
-      await appendFile(join(VAR, "applications.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), id, kind: url.pathname, ...payload })}\n`);
-      await analytics.application(url.pathname, { ...payload, address_ref: address });
+      if (!toolContext(request, request.headers['x-skai-agent-session'])) return json(response, 403, { error: 'active_session_required' });
+      let payload;
+      try { payload = JSON.parse(await readBody(request)); } catch { return json(response, 400, { error: 'invalid_report' }); }
+      const saved = reports.record(payload);
+      if (!saved) return json(response, 400, { error: 'invalid_report' });
+      const { id, address, severity } = saved;
+      await analytics.application(url.pathname, { address_ref: address, severity });
       return json(response, 200, { id, status: "created", kind: url.pathname.slice(4) });
     }
     if (!authorized(request)) {
@@ -717,6 +719,15 @@ const server = createServer(async (request, response) => {
   }
 });
 
+function opsAuthorized(request) {
+  return process.env.DSH_API_TOKEN ? authorized(request) : ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress);
+}
+async function publishOutage(payload) {
+  const outage = setOutage(OUTAGES_FILE, payload);
+  if (outage) await analytics.outages(listOutages());
+  return outage;
+}
+const desk = process.env.SKAI_INCIDENT_SOCKET && await listenIncidentDesk(process.env.SKAI_INCIDENT_SOCKET, { reports, listOutages, publish: publishOutage });
 server.listen(PORT, HOST, () => {
   process.stderr.write(`skai dsh-server on http://${HOST}:${PORT}\n`);
   // One runtime for every mode; warm it so the first turn does not pay profile + model-list startup.
@@ -726,6 +737,7 @@ server.listen(PORT, HOST, () => {
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
     runtime.stop();
+    if (desk) desk.close();
     server.close(() => process.exit(0));
   });
 }

@@ -1,4 +1,5 @@
 /** Deterministic synthetic SkyNet domain for the demo; unknown addresses are labelled by the decider. */
+import { writeFileSync, renameSync } from 'node:fs';
 
 const streetNorm = (street) =>
   String(street)
@@ -37,6 +38,7 @@ import { SKYNET_ROUTER, verdictFor } from "./routers.js";
 
 const HOUSES = new Map(HOUSE_LIST.map((house) => [key(house.street, house.house), house]));
 export const isKnownBuildingKey = value => HOUSES.has(value);
+export const deskBuildings = () => HOUSE_LIST.map(({ street, house }) => ({ street, house, address_key: key(street, house) }));
 
 const TARIFFS = [
   { id: "start-200", name: "Старт", mbps: 200, technology: "fiber", price: 450, promo: { price: 350, months: 3, scope: [key("Невский проспект", "28")] } },
@@ -69,38 +71,42 @@ export async function loadOutages(file) {
   const { readFile } = await import("node:fs/promises");
   try {
     const parsed = JSON.parse(await readFile(file, "utf8"));
-    if (Array.isArray(parsed)) outages = parsed;
-  } catch {
+    if (!Array.isArray(parsed)) throw new Error('Invalid outage snapshot');
+    outages = parsed;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
     outages = [];
   }
 }
 
-export async function saveOutages(file) {
-  const { mkdir, writeFile } = await import("node:fs/promises");
-  const { dirname } = await import("node:path");
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, `${JSON.stringify(outages, null, 2)}\n`);
+// One small snapshot, one DSH writer. Commit before publishing the new facts in memory.
+function commitOutages(file, next) {
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, flush: true });
+  renameSync(`${file}.tmp`, file);
+  outages = next;
 }
 
-export function setOutage({ street, house, from, until, scope, services }) {
-  const addressKey = findHouse(street, house)?.key ?? key(street, house);
+export function setOutage(file, { street, house, from, until, scope, services }) {
+  const found = findHouse(street, house);
+  if (!found || !(Date.parse(from) < Date.parse(until))) return null;
+  const addressKey = found.key;
   const outage = {
     address_key: addressKey,
-    street,
-    house,
-    from,
-    until,
+    street: found.entry.street,
+    house: found.entry.house,
+    from: new Date(from).toISOString(),
+    until: new Date(until).toISOString(),
     scope: scope ?? "весь дом",
     services: services ?? ["интернет"],
     eta_known: true,
   };
-  outages = [...outages.filter((item) => item.address_key !== addressKey), outage];
+  commitOutages(file, [...outages.filter((item) => item.address_key !== addressKey), outage]);
   return outage;
 }
 
-export function clearOutage({ address_key } = {}) {
+export function clearOutage(file, address_key) {
   const before = outages.length;
-  outages = address_key ? outages.filter((item) => item.address_key !== address_key) : [];
+  commitOutages(file, address_key ? outages.filter((item) => item.address_key !== address_key) : []);
   return before - outages.length;
 }
 
