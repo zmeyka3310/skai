@@ -23,6 +23,7 @@ import {
   buildingKey,
   clearOutage,
   changeIncident,
+  deskOutages,
   listOutages,
   listTariffs,
   loadOutages,
@@ -847,7 +848,7 @@ async function publishOutage(payload) {
   if (outage) await analytics.outages(listOutages());
   return outage;
 }
-const desk = process.env.SKAI_INCIDENT_SOCKET && await listenIncidentDesk(process.env.SKAI_INCIDENT_SOCKET, { reports, listOutages, async change(input) {
+const desk = process.env.SKAI_INCIDENT_SOCKET && await listenIncidentDesk(process.env.SKAI_INCIDENT_SOCKET, { reports, listOutages: deskOutages, async change(input) {
   const result = changeIncident(OUTAGES_FILE, input);
   if (result.code < 300) await analytics.outages(listOutages());
   return result;

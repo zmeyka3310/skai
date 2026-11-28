@@ -131,8 +131,12 @@ export function activeOutage(addressKey, now = Date.now()) {
   return facts;
 }
 
-export function listOutages(now = Date.now()) {
+export function deskOutages(now = Date.now()) {
   return outages.map((outage) => ({ ...outage, active: isActive(outage, now) }));
+}
+
+export function listOutages(now = Date.now()) {
+  return deskOutages(now).map(({ report_ids, id, ...facts }) => facts);
 }
 
 export async function loadOutages(file) {
@@ -145,9 +149,11 @@ export async function loadOutages(file) {
       const from = Date.parse(row?.from), until = Date.parse(row?.until);
       if (!building || typeof row.from !== 'string' || !Number.isFinite(from) || !(row.until === null || (typeof row.until === 'string' && until >= from))) return [];
       const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+      const validReportId = r => typeof r === 'string' && r.startsWith('inc_') && uuid.test(r.slice(4));
+      if (row.until === null && !(typeof row.id === 'string' && uuid.test(row.id) && row.eta_known === false && Array.isArray(row.report_ids) && row.report_ids.every(validReportId))) return [];
       const id = uuid.test(row.id) || /^legacy_[0-9a-f]{64}$/.test(row.id) ? row.id : `legacy_${createHash('sha256').update(JSON.stringify([row.address_key, row.from])).digest('hex')}`;
       const { report_ids, ...fields } = row;
-      return [{ ...fields, id, ...(Array.isArray(report_ids) ? { report_ids: report_ids.filter(r => typeof r === 'string' && r.startsWith('inc_') && uuid.test(r.slice(4))) } : {}),
+      return [{ ...fields, id, ...(Array.isArray(report_ids) ? { report_ids: report_ids.filter(validReportId) } : {}),
         street: building.street, house: building.house, from: new Date(from).toISOString(), until: row.until === null ? null : new Date(until).toISOString() }];
     });
   } catch (error) {
@@ -208,9 +214,8 @@ export function changeIncident(file, { action, address_key, report_id, id }, now
   if (!building) return { code: 400 };
   const active = outages.find(o => o.address_key === address_key && isActive(o, now));
   if (active && !report_id) return { code: 409 };
-  if (outages.some(o => o.address_key === address_key && Date.parse(o.from) > now)) return { code: 409 };
   const incident = { ...(active ?? { id: randomUUID(), address_key, street: building.street, house: building.house,
-    from: at, services: ['интернет'], scope: 'весь дом' }), until: null, eta_known: false,
+    from: at, services: ['интернет'], scope: 'весь дом', until: null, eta_known: false }),
     report_ids: [...(active?.report_ids ?? []), ...(report_id ? [report_id] : [])] };
   commitOutages(file, [incident, ...outages.filter(o => o !== active)]);
   return { code: active ? 200 : 201, id: incident.id };

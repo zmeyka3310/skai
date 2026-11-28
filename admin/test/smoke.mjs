@@ -67,7 +67,7 @@ try {
   // Keep the CRM/signal fixtures stable while exercising promotion for an additional catalog building.
   await writeFile(join(temp, 'coverage.json'), JSON.stringify({ districts: [{ name: 'Тестовый', quarters: [{ name: 'А', houses: [{ street: 'Тестовая улица', house: '1', status: 'connected' }] }] }] }))
   const legacyWindow = { address_key: 'невский пр|28', from: '2000-01-01T01:00:00Z', until: '2000-01-01T02:00:00Z' }
-  await writeFile(join(temp, 'state/outages.json'), JSON.stringify([legacyWindow, { ...legacyWindow, address_key: 'PRIVATE_MARKER' }, { ...legacyWindow, from: 'PRIVATE_MARKER' }]))
+  await writeFile(join(temp, 'state/outages.json'), JSON.stringify([legacyWindow, { ...legacyWindow, until: null }, { ...legacyWindow, address_key: 'PRIVATE_MARKER' }, { ...legacyWindow, from: 'PRIVATE_MARKER' }]))
   const startDsh = (port = dshPort) => run('../dsh-server/src/server.js', { SKAI_INCIDENT_SOCKET: deskSocket, PORT: String(port), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
     SKAI_VAR_DIR: join(temp, 'private'), SKAI_OUTAGES_DIR: join(temp, 'state'), SKAI_ANALYTICS_DIR: analytics, SKAI_ADMIN_DEMO_SIGNAL: '1',
     SKAI_CONVERSATIONS_DIR: conversations, SKAI_ARCHIVE_CONVERSATIONS: '1', DSH_API_TOKEN: token })
@@ -493,6 +493,8 @@ try {
   } else assert.equal((await submit(promote)).status, 201)
   const id = (await readDesk()).reports[0].incident_id
   assert.ok(id)
+  const opsSnapshot = await (await fetch(`${dsh}/v1/ops/outages`)).text()
+  assert.ok(!opsSnapshot.includes(report.id) && !opsSnapshot.includes(id) && !opsSnapshot.includes('report_ids'))
   assert.equal((await reportedFacts()).eta_known, false)
   assert.equal((await readDesk()).reports[0].incident_id, id)
   assert.equal((await submit(promote)).status, 200)
