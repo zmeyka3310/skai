@@ -1,6 +1,15 @@
 /** Minimal protobuf codec for entities.proto (IngressMessage, DshMessage, DshHistory). */
 
-export const CATEGORY = { 0: "ABUSE", 1: "END", 2: "TECH_SUPPORT", 3: "BILLING", 4: "SALES", 5: "HUMAN" };
+export const CATEGORY = {
+  0: "ABUSE",
+  1: "END",
+  2: "TECH_SUPPORT",
+  3: "BILLING",
+  4: "SALES",
+  5: "HUMAN",
+  // Channel override, not a topic: the wall sets it for voice calls; the topic is classified here.
+  6: "VOICE",
+};
 export const CATEGORY_VALUE = Object.fromEntries(Object.entries(CATEGORY).map(([value, name]) => [name, Number(value)]));
 
 function readVarint(buffer, offset) {

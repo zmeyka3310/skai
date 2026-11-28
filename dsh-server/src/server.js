@@ -29,14 +29,25 @@ const BODY_LIMIT = 25 * 1024 * 1024;
 const BOOT = Date.now().toString(36);
 
 const AGENT_CATEGORIES = new Set(["SALES", "TECH_SUPPORT", "BILLING"]);
+const VOICE_HUMAN_RE = /(человек|оператор|специалист|живой|позов|соедин)/iu;
+const VOICE_END_RE = /(до свидания|всего доброго|пока|закончим|всё, спасибо)/iu;
 const GREETING_RE = /^\s*(привет\p{L}*|здравствуй(те)?|добр\p{L}+ (утр\p{L}*|день|дня|вечер\p{L}*)|хай|hello|hi)(?!\p{L})/iu;
 
 /** Greeting on its own: "привет", "доброго утречка!", not a greeting plus a request. */
 const isBareGreeting = (text) =>
   GREETING_RE.test(text) && text.replace(/[^\p{L}\s]/gu, "").trim().split(/\s+/).filter(Boolean).length <= 3;
 const CLOSING = "Готово. Если понадобится — я здесь.";
-const GREETING = "Здравствуйте! Я Скай, помощник SkyNet. Подскажите адрес — улица, дом и квартира, — и я проверю, что можно подключить.";
-const ASK_ADDRESS = "Подскажите адрес: улица, дом и квартира. Без адреса не смогу проверить подключение.";
+const VOICE_GREETING =
+  "Привет! Я ИИ-ассистент Скай, помогу решить твою проблему, а если не получится — позову человека. Расскажи, что случилось?";
+const VOICE_HANDOFF_ASK =
+  "Опиши, пожалуйста, свою проблему максимально подробно, чтобы я мог позвать человека из правильного отдела.";
+// For now a handoff ends the call: the demo just hangs up instead of transferring.
+const VOICE_HANDOFF_DONE = "Спасибо, передаю человеку. До свидания.";
+const VOICE_CLOSING = "Хорошо. Если что — звони, я помогу.";
+const VOICE_ABUSE = "Я помогаю только с интернетом и подключением. Давай вернёмся к твоей проблеме.";
+const GREETING =
+  "Здравствуйте! Я Скай, помощник SkyNet. Подскажите адрес — улица, дом и квартира: это поможет проверить ситуацию с подключением.";
+const ASK_ADDRESS = "Подскажите адрес — улица, дом и квартира: это поможет проверить ситуацию с подключением.";
 
 const decider = new Decider();
 const runtime = new DshRuntime({ dshHome: DSH_HOME, cwd: AGENT_CWD });
@@ -67,8 +78,16 @@ function cannedFor(mode, intent, text) {
 }
 
 /** One turn: pick the reply by category, then by a decider routing round or the mode agent. */
-async function answer({ category, text, image, uid, state }) {
-  if (!AGENT_CATEGORIES.has(category)) return { text: "", kind: "noop" };
+async function answer({ category, text, image, uid, state, channel = "chat" }) {
+  if (!AGENT_CATEGORIES.has(category) && category !== "VOICE") return { text: "", kind: "noop" };
+
+  if (channel === "voice") {
+    // A call is one voice mode: no routing round, no canned replies, the agent answers.
+    const startedAt = Date.now();
+    const turn = await runtime.ask(`${BOOT}:${uid}`, text, "VOICE", image);
+    await audit({ kind: "voice_agent", uid, finishReason: turn.finishReason, agentMs: Date.now() - startedAt });
+    return { text: turn.text, kind: "agent", mode: "VOICE", intent: null, deciderMs: 0, agentMs: Date.now() - startedAt };
+  }
 
   let route = null;
   let degraded = false;
@@ -83,7 +102,7 @@ async function answer({ category, text, image, uid, state }) {
   const routeMs = Date.now() - routeStarted;
   const intent = route?.intent ?? "other";
   // Changing a tariff is tariff selection, not billing: same message, SALES mode for this turn.
-  const mode = category === "BILLING" && intent === "tariff_change" ? "SALES" : category;
+  const mode = channel === "voice" ? "VOICE" : category === "BILLING" && intent === "tariff_change" ? "SALES" : category;
   const needsAgent = route ? route.needsAgent >= Number(process.env.AGENT_THRESHOLD ?? 0.5) : true;
   const canned = needsAgent ? null : cannedFor(category, intent, text);
   if (canned) {
@@ -188,6 +207,49 @@ async function handleMessage({ uid, category, text, image, media }) {
   return { status: 200, body: { category, ...result, text: reply } };
 }
 
+/** Voice channel: no topic categories, one voice mode, own history; handoff asks for details. */
+async function handleVoice({ uid, text }) {
+  const key = `voice:${uid}`;
+  const session = byUid(key);
+  if (session.closed) {
+    // The previous call ended with a handoff; the next utterance starts a new call.
+    session.closed = false;
+    session.history = [];
+  }
+  if (session.history.length === 0 && !text) {
+    session.history.push({ text: VOICE_GREETING, client: false });
+    return { status: 200, body: { kind: "greeting", text: VOICE_GREETING, channel: "voice" } };
+  }
+  if (!text) return { status: 400, body: { kind: "error", error: "empty_message", channel: "voice" } };
+  session.history.push({ text, client: true });
+
+  const askedForDetails = session.history.some((message) => message.text === VOICE_HANDOFF_ASK);
+  if (askedForDetails || VOICE_HUMAN_RE.test(text)) {
+    if (!askedForDetails) {
+      // First ask for a detailed description so the right department gets the ticket.
+      session.history.push({ text: VOICE_HANDOFF_ASK, client: false });
+      await audit({ kind: "voice_handoff_ask", uid, text });
+      return { status: 200, body: { kind: "handoff_ask", text: VOICE_HANDOFF_ASK, channel: "voice" } };
+    }
+    // The description arrived: hand the call to a human with it.
+    await mkdir(VAR, { recursive: true });
+    await appendFile(join(VAR, "crm.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), uid, channel: "voice", text })}\n`);
+    session.history.push({ text: VOICE_HANDOFF_DONE, client: false });
+    session.closed = true;
+    await audit({ kind: "voice_handoff", uid, text });
+    return { status: 200, body: { kind: "handoff", text: VOICE_HANDOFF_DONE, hangup: true, channel: "voice" } };
+  }
+  if (VOICE_END_RE.test(text)) {
+    session.history.push({ text: VOICE_CLOSING, client: false });
+    return { status: 200, body: { kind: "end", text: VOICE_CLOSING, channel: "voice" } };
+  }
+
+  const state = session.history.slice(-10).map((message) => `${message.client ? "Client" : "Dsh"}: ${message.text}`);
+  const result = await answer({ category: "VOICE", text, uid: key, state, channel: "voice" });
+  session.history.push({ text: result.text, client: false });
+  return { status: 200, body: { ...result, channel: "voice" } };
+}
+
 function authorized(request) {
   const token = process.env.DSH_API_TOKEN;
   if (!token) return true;
@@ -268,6 +330,11 @@ const server = createServer(async (request, response) => {
         return json(response, 200, { kind: "error", text: `middleware: ${error.message}`, source: "middleware" });
       }
     }
+    if (request.method === "POST" && url.pathname === "/v1/voice/message") {
+      const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
+      const result = await handleVoice({ uid: String(payload.uid ?? "voice"), text: String(payload.text ?? "").trim() });
+      return json(response, result.status, result.body);
+    }
     if (request.method === "POST" && url.pathname === "/v1/live/message") {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
       let category = payload.category ?? "AUTO";
@@ -325,7 +392,8 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === "GET" && url.pathname === "/history") {
       const uid = url.searchParams.get("uid") ?? "0";
-      const session = byUid(uid);
+      const voice = byUid(`voice:${uid}`);
+      const session = voice.history.length ? voice : byUid(uid);
       return protobuf(response, 200, encodeDshHistory({ history: session.history, uid: BigInt(uid) }));
     }
     if (request.method === "POST" && url.pathname === "/sendMessage") {
@@ -337,10 +405,26 @@ const server = createServer(async (request, response) => {
         response.writeHead(400).end();
         return;
       }
+      const category = CATEGORY[dshMessage.category];
+      const text = dshMessage.message.text.trim();
+      if (category === "VOICE") {
+        // Voice is a channel override, not a topic: the topic is classified here.
+        const voice = byUid(`voice:${dshMessage.uid}`);
+        const first = voice.history.length === 0;
+        const voiceTurn = await handleVoice({ uid: dshMessage.uid.toString(), text });
+        if (voiceTurn.status !== 200) {
+          response.writeHead(voiceTurn.status).end();
+          return;
+        }
+        const reply = first && voiceTurn.body.kind !== "greeting"
+          ? `${VOICE_GREETING} ${voiceTurn.body.text}`
+          : voiceTurn.body.text;
+        return protobuf(response, 200, encodeIngressMessage({ text: reply, client: false }));
+      }
       const result = await handleMessage({
         uid: dshMessage.uid.toString(),
-        category: CATEGORY[dshMessage.category],
-        text: dshMessage.message.text.trim(),
+        category,
+        text,
         image: dshMessage.message.media?.toString("base64"),
         media: dshMessage.message.media,
       });
