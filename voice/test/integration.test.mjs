@@ -134,6 +134,8 @@ test('production paths: HTTPS Host/Origin, redirect and assets, scoped calls, be
   assert.deepEqual(new Uint8Array(await (await speech(id, replyId)).arrayBuffer()), mp3);
   assert.equal((await request('/api/call', { method: 'DELETE', headers: { 'X-Call-Id': id } })).status, 204);
   assert.deepEqual(seen.middleware.map(({ url }) => url), ['/whoami', '/sendMessage']);
+  assert.equal(seen.middleware[0].headers['x-skai-channel'], undefined);
+  assert.equal(seen.middleware[1].headers['x-skai-channel'], 'voice');
 });
 
 test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → Nadia audio, once', async (t) => {

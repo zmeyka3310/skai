@@ -50,9 +50,10 @@ services:
       traefik.http.routers.skai-api.entrypoints: "${TRAEFIK_HTTPS_ENTRYPOINT:-websecure}"
       traefik.http.routers.skai-api.tls: "true"
       traefik.http.routers.skai-api.tls.certresolver: "${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
-      traefik.http.routers.skai-api.middlewares: skai-api-strip
+      traefik.http.routers.skai-api.middlewares: skai-api-strip,skai-api-channel
       traefik.http.routers.skai-api.service: skai-api
       traefik.http.middlewares.skai-api-strip.stripprefix.prefixes: /api
+      traefik.http.middlewares.skai-api-channel.headers.customrequestheaders.X-Skai-Channel: ""
       traefik.http.services.skai-api.loadbalancer.server.port: "3000"
 
   dsh:
