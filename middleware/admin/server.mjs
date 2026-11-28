@@ -65,6 +65,7 @@ createServer(async (req, res) => {
       return res.writeHead(200, {
         'Content-Type': path === '/' ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8',
         'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'",
+        'Referrer-Policy': 'no-referrer',
       }).end(path === '/' ? page : script);
     }
     if (path === '/dozzle' || path.startsWith('/dozzle/')) {

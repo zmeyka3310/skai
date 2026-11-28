@@ -59,7 +59,7 @@ export async function decide(input: {
       failure = 'invalid_answer';
       throw new Error('Invalid decision');
     }
-    debug('decision.finish', { status: response.status, durationMs: elapsedMs(started) });
+    debug('decision.finish', { category: choice, status: response.status, durationMs: elapsedMs(started) });
     return choice as Category;
   } catch {
     debug('decision.error', {

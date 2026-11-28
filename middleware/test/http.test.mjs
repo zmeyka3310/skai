@@ -244,6 +244,9 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
     'request.start', 'session.accepted', 'message.decoded', 'dsh.start', 'dsh.finish', 'decision.start',
     'decision.finish', 'message.classified', 'dsh.start', 'dsh.finish', 'request.finish',
   ]);
+  assert.ok(logs.some((entry) => entry.requestId === classified.requestId &&
+    entry.event === 'decision.finish' && entry.category === 'TECH_SUPPORT'));
+  assert.ok(logs.some((entry) => entry.event === 'decision.finish' && entry.category === 'ABUSE'));
   assert.ok(logs.some((entry) => entry.event === 'session.issued'));
   assert.ok(logs.some((entry) => entry.event === 'request.error' && entry.status === 422));
   assert.ok(logs.some((entry) => entry.event === 'decision.error' && entry.reason === 'invalid_answer'));
