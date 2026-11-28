@@ -10,10 +10,23 @@ import { createSessions, lifetime } from '../server/utils/sessions.mjs'
 import { conversationWriter } from '../../dsh-server/src/conversations.js'
 import { listConversations, readConversation } from '../server/utils/conversations.mjs'
 import { staffNetworks } from '../server/utils/staff-network.mjs'
+import { updateReportAddress, matchesReportAddress } from '../../dsh-server/src/report-address.js'
 
 const now = Date.parse('2026-11-28T14:00:00Z')
 const at = hours => new Date(now + hours * 3600000).toISOString()
 const building = 'невский проспект|28'
+
+test('network address binding rejects unrelated streets and supports spoken split addresses', () => {
+  const home = { street: 'Невский проспект', house: '28' }
+  const track = (...utterances) => utterances.reduce(updateReportAddress, null)
+  assert.equal(matchesReportAddress(track('На Невском проспекте', 'дом двадцать восемь', 'квартира семнадцать'), home, '17'), true)
+  assert.equal(matchesReportAddress(track('На Невском проспекте, дом двадцать восемь, квартира семнадцать'), home, '17'), true)
+  assert.equal(matchesReportAddress(track('На Невском проспекте, дом 28, квартира 17', 'квартира 19'), home, '17'), false)
+  assert.equal(matchesReportAddress(track('Не на Невском, а на другой улице, дом 28, квартира 17'), home, '17'), false)
+  assert.equal(matchesReportAddress(track('Проверяли на Невском, на Лиговском проспекте дом 28, квартира 17'), home, '17'), false)
+  assert.equal(matchesReportAddress(track('Не работает интернет на Лиговском проспекте, дом 100, квартира 21; у соседа на Невском проспекте, дом 28, квартира 17 работает'), home, '17'), false)
+  assert.equal(matchesReportAddress(track('На Невском проспекте, дом 28', 'На Лиговском', 'квартира 17'), home, '17'), false)
+})
 
 test('current versus previous windows, activity, channel attribution, and active outage cutoff', () => {
   const events = [
@@ -35,6 +48,17 @@ test('current versus previous windows, activity, channel attribution, and active
   assert.equal(voice.counts.leads, 0)
   assert.equal(voice.counts.turns, 1)
   assert.equal(voice.network.active, 1)
+})
+
+test('dialogues use the latest observation, exclude handoffs and unknowns from rate, and never expose correlation keys', () => {
+  const row = (dialogue, offset, outcome, channel = 'chat') => ({ type: 'dialogue', dialogue, at: at(offset), outcome, channel })
+  const events = [row('one', -1, 'success'), row('one', -2, 'failure'), row('two', -3, 'failure'), row('three', -2, 'handoff'),
+    row('four', -2, 'unknown', 'voice'), row('old', -30, 'success'), { type: 'turn', kind: 'agent', at: at(-1), channel: 'chat' }]
+  const all = aggregate({ events }, { range: '24h', channel: 'all', now })
+  assert.deepEqual(all.outcomes, { success: 1, failure: 1, handoff: 1, unknown: 1, total: 4, decided: 2, rate: .5 })
+  assert.equal(all.dialogueActivity.reduce((sum, slot) => sum + slot.chat + slot.voice, 0), 4)
+  assert.doesNotMatch(JSON.stringify(all), /"dialogue":/)
+  assert.equal(aggregate({ events }, { range: '24h', channel: 'voice', now }).outcomes.rate, null)
 })
 
 test('projection is allowlisted; demo alert is isolated; missing and malformed files are reported', async t => {

@@ -10,6 +10,8 @@
  * either get a canned reply or the mode's DSH agent with its own system prompt and tools.
  */
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +45,7 @@ import {
 } from "./signals.js";
 import { analyticsWriter } from "./analytics.js";
 import { conversationWriter } from "./conversations.js";
+import { matchesReportAddress, updateReportAddress } from "./report-address.js";
 import { CATEGORY, decodeDshMessage, decodeIngressMessage, encodeDshHistory, encodeIngressMessage } from "./wire.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -53,8 +56,8 @@ const DSH_HOME = process.env.SKAI_DSH_HOME ?? join(ROOT, "var", "dsh-home");
 const AGENT_CWD = process.env.AGENT_CWD ?? join(ROOT, "var", "agent-workspace");
 const VAR = process.env.SKAI_VAR_DIR ?? join(ROOT, "var");
 const OUTAGES_FILE = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "outages.json");
-const SIGNALS_FILE = join(VAR, "signals.json");
-const SKYNET_OUTBOX = join(VAR, "skynet-outbox.jsonl");
+const SIGNALS_FILE = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "signals.json");
+const SKYNET_OUTBOX = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "skynet-outbox.jsonl");
 const stagedSignals = process.env.SKAI_ADMIN_DEMO_SIGNAL === "1";
 let lastConversationError = 0;
 const archive = conversationWriter(process.env.SKAI_ARCHIVE_CONVERSATIONS === "1" && process.env.DSH_API_TOKEN ? process.env.SKAI_CONVERSATIONS_DIR : null, () => {
@@ -102,6 +105,46 @@ const decider = new Decider();
 const runtime = new DshRuntime({ dshHome: DSH_HOME, cwd: AGENT_CWD });
 const sessions = new Map(); // uid -> { history: IngressMessage[], closed: boolean }
 const startedAgentSessions = new Set();
+const analyticsTurn = new AsyncLocalStorage();
+const activeTools = new Map();
+const pendingTurns = new Map();
+const dialogueGap = 30 * 60 * 1000;
+
+async function serialTurn(key, run) {
+  const task = (pendingTurns.get(key) ?? Promise.resolve()).catch(() => {}).then(run);
+  pendingTurns.set(key, task);
+  try { return await task; }
+  finally { if (pendingTurns.get(key) === task) pendingTurns.delete(key); }
+}
+
+async function trackDialogue(session, channel, text, category, run) {
+  const now = Date.now();
+  if (!session.dialogue || now - session.dialogue.last >= dialogueGap) {
+    session.dialogue = { id: randomUUID(), outcome: "unknown", pendingReport: false, reported: false, last: now };
+  }
+  const dialogue = session.dialogue;
+  dialogue.last = now;
+  if (!dialogue.reported && (channel === "voice" || category === "TECH_SUPPORT") && looksLikeProblem(text)) dialogue.pendingReport = true;
+  if (dialogue.pendingReport) dialogue.reportAddress = updateReportAddress(dialogue.reportAddress, text);
+  return analyticsTurn.run({ dialogue, channel }, async () => {
+    try {
+      const turn = await run();
+      if (turn.status !== 200) return turn;
+      const kind = turn.body.kind;
+      if (kind === "handoff") dialogue.outcome = "handoff";
+      else if (dialogue.outcome !== "success" && dialogue.outcome !== "handoff" && (kind === "agent" || (kind === "canned" && turn.body.intent !== "smalltalk"))) {
+        dialogue.outcome = turn.body.failed ? "failure" : "unknown";
+      }
+      await analytics.dialogue(dialogue.id, channel, dialogue.outcome);
+      if ((kind === "end" || (channel === "voice" && kind === "handoff")) && session.dialogue === dialogue) session.dialogue = null;
+      return turn;
+    } catch (error) {
+      if (dialogue.outcome !== "success" && dialogue.outcome !== "handoff") dialogue.outcome = "failure";
+      await analytics.dialogue(dialogue.id, channel, dialogue.outcome);
+      throw error;
+    }
+  });
+}
 
 /** Session id carries the mode (`<boot>:<MODE>:<key>`); the mode itself never enters the message. */
 async function askAgent({ key, mode, text, image, history }) {
@@ -116,8 +159,23 @@ async function askAgent({ key, mode, text, image, history }) {
     if (recap) prompt = `Контекст предыдущего разговора (не пересказывай его пользователю):\n${recap}\n\n${text}`;
   }
   startedAgentSessions.add(sessionId);
-  return runtime.ask(sessionId, prompt, image);
+  const context = analyticsTurn.getStore();
+  const active = activeTools.get(sessionId) ?? new Set();
+  const call = { context };
+  active.add(call);
+  activeTools.set(sessionId, active);
+  try { return await runtime.ask(sessionId, prompt, image); }
+  finally {
+    active.delete(call);
+    if (!active.size) activeTools.delete(sessionId);
+  }
 }
+const toolContext = (request, key) => {
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.socket.remoteAddress)) return null;
+  const active = activeTools.get(key);
+  return active?.size === 1 ? active.values().next().value.context : null;
+};
+const failedReply = (turn) => Boolean(turn.error || !turn.text?.trim() || ["error", "timeout", "cancelled", "aborted", "length", "max_tokens"].includes(turn.finishReason));
 const lastTurns = new Map(); // uid -> what the last turn decided (for the live console)
 let lastInbound = null; // the last turn that arrived through the middleware path
 const middlewareCookies = new Map(); // live uid -> token cookie set by the middleware
@@ -153,7 +211,7 @@ async function answer({ category, text, image, uid, state, channel = "chat" }) {
     const startedAt = Date.now();
     const turn = await askAgent({ key: uid, mode: "VOICE", text, image, history: byUid(uid).history });
     await audit({ kind: "voice_agent", uid, finishReason: turn.finishReason, agentMs: Date.now() - startedAt }, turn.error ? "error" : !turn.text?.trim() ? "empty" : null);
-    return { text: turn.text, kind: "agent", mode: "VOICE", intent: null, deciderMs: 0, agentMs: Date.now() - startedAt };
+    return { text: turn.text, kind: "agent", failed: failedReply(turn), mode: "VOICE", intent: null, deciderMs: 0, agentMs: Date.now() - startedAt };
   }
 
   let route = null;
@@ -203,6 +261,7 @@ async function answer({ category, text, image, uid, state, channel = "chat" }) {
   return {
     text: turn.text,
     kind: "agent",
+    failed: failedReply(turn),
     intent,
     mode,
     decision: route,
@@ -283,7 +342,6 @@ async function handleVoice({ uid, text }) {
     // The previous call ended with a handoff; the next utterance starts a new call.
     session.closed = false;
     session.history = [];
-    session.reportedProblem = false;
   }
   if (session.history.length === 0 && !text) {
     session.history.push({ text: VOICE_GREETING, client: false });
@@ -292,7 +350,6 @@ async function handleVoice({ uid, text }) {
   }
   if (!text) return { status: 400, body: { kind: "error", error: "empty_message", channel: "voice" } };
   session.history.push({ text, client: true });
-  if (looksLikeProblem(text)) session.reportedProblem = true;
 
   const askedForDetails = session.history.some((message) => message.text === VOICE_HANDOFF_ASK);
   if (askedForDetails || VOICE_HUMAN_RE.test(text)) {
@@ -313,7 +370,6 @@ async function handleVoice({ uid, text }) {
   }
   if (VOICE_END_RE.test(text)) {
     session.history.push({ text: VOICE_CLOSING, client: false });
-    session.reportedProblem = false;
     await analytics.turn({ kind: "voice_end" });
     return { status: 200, body: { kind: "end", text: VOICE_CLOSING, channel: "voice" } };
   }
@@ -357,9 +413,21 @@ function json(response, status, payload) {
 
 await loadOutages(OUTAGES_FILE);
 await loadSignals(SIGNALS_FILE);
+await saveSignals(SIGNALS_FILE);
 await analytics.start();
 await analytics.outages(listOutages());
 await analytics.signals(analyticsSignals(), signalSettings.threshold, signalSettings.windowHours);
+let signalSnapshot = JSON.stringify(analyticsSignals());
+const publishSignals = async () => {
+  const rows = analyticsSignals();
+  const snapshot = JSON.stringify(rows);
+  if (snapshot === signalSnapshot) { await saveSignals(SIGNALS_FILE); return; }
+  signalSnapshot = snapshot;
+  await saveSignals(SIGNALS_FILE);
+  await analytics.signals(rows, signalSettings.threshold, signalSettings.windowHours);
+};
+const signalRefresh = setInterval(() => { void publishSignals().catch(() => { signalSnapshot = null; }); }, 30_000);
+signalRefresh.unref();
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
@@ -446,8 +514,10 @@ const server = createServer(async (request, response) => {
     if (request.method === "GET" && url.pathname === "/v1/facts/billing") return json(response, 200, billing());
     if (request.method === "GET" && url.pathname === "/v1/visit/windows") return json(response, 200, visitWindows());
     if (request.method === "GET" && url.pathname === "/v1/ops/outages") return json(response, 200, { outages: listOutages() });
-    if (request.method === "GET" && url.pathname === "/v1/ops/signals") return json(response, 200, { signals: listSignals() });
-    if (request.method === "GET" && url.pathname === "/v1/ops/potential-outages") return json(response, 200, { potential_outages: listPotentials() });
+    if (request.method === "GET" && ["/v1/ops/signals", "/v1/ops/potential-outages"].includes(url.pathname)) {
+      if (!process.env.DSH_API_TOKEN || !authorized(request)) return json(response, 401, { error: "unauthorized" });
+      return url.pathname.endsWith("/signals") ? json(response, 200, { signals: listSignals() }) : json(response, 200, { potential_outages: listPotentials() });
+    }
     if (request.method === "POST" && url.pathname === "/v1/ops/outages") {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
       if (!payload.street || !payload.house || !payload.from || !payload.until) {
@@ -470,35 +540,26 @@ const server = createServer(async (request, response) => {
       const args = Object.fromEntries(url.searchParams);
       if (kind === "address") {
         const result = lookupAddress(args);
-        const session = String(args.session ?? "");
-        const voiceUid = session.includes(":voice:") ? session.slice(session.indexOf(":voice:") + 7) : null;
-        if (voiceUid && result.known) {
-          const voiceSession = byUid(`voice:${voiceUid}`);
+        const context = toolContext(request, args.session);
+        const apartment = String(args.apartment ?? "").trim();
+        if (context?.dialogue.pendingReport && result.status === "connected" && matchesReportAddress(context.dialogue.reportAddress, result, apartment)) {
+          const { dialogue, channel } = context;
           const houseKey = buildingKey(result.street, result.house);
           if (stagedSignals) {
-            if (voiceSession.reportedProblem && args.apartment &&
-                await analytics.demoSignal(houseKey, signalSettings.threshold, signalSettings.windowHours)) {
-              voiceSession.reportedProblem = false;
+            if (await analytics.demoSignal(houseKey, signalSettings.threshold, signalSettings.windowHours)) {
+              dialogue.pendingReport = false;
+              dialogue.reported = true;
+              delete dialogue.reportAddress;
             }
-            return json(response, 200, result);
-          }
-          const last = [...voiceSession.history].reverse().find((message) => message.client);
-          if (args.apartment && last && looksLikeProblem(last.text)) {
-            const signal = recordSignal({
-              address_key: houseKey,
-              street: result.street,
-              house: result.house,
-              apartment: args.apartment,
-              channel: "voice",
-              note: last.text.slice(0, 200),
-            });
-            await saveSignals(SIGNALS_FILE);
-            await analytics.signals(analyticsSignals(), signalSettings.threshold, signalSettings.windowHours);
+          } else {
+            dialogue.pendingReport = false;
+            dialogue.reported = true;
+            delete dialogue.reportAddress;
+            const signal = recordSignal({ address_key: houseKey, street: result.street, house: result.house, apartment, channel });
+            await publishSignals();
             if (signal.potential) {
               await notifySkynet(SKYNET_OUTBOX, { type: "potential_outage", ...signal.potential });
-              await analytics.notification({ ...signal.potential, address_key: houseKey });
-              await audit({ kind: "potential_outage", uid: voiceUid, ...signal.potential });
-              process.stderr.write(`potential outage: ${signal.potential.street} ${signal.potential.house} (${signal.potential.apartment_count} flats)\n`);
+              await analytics.notification(signal.potential);
             }
           }
         }
@@ -510,19 +571,29 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === "POST" && url.pathname === "/v1/visit/book") {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
+      const address = uniqueBuildingKey(payload.address_ref);
+      if (!address) return json(response, 400, { error: "unknown_address_ref" });
       const result = bookVisit(payload);
       if (result.error) return json(response, 400, result);
       await mkdir(VAR, { recursive: true });
       await appendFile(join(VAR, "visits.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...result })}\n`);
-      await analytics.visit({ ...result, address_ref: uniqueBuildingKey(result.address_ref) });
+      const context = toolContext(request, request.headers["x-skai-agent-session"]);
+      if (context) context.dialogue.outcome = "success";
+      await analytics.visit({ ...result, address_ref: address });
       return json(response, 200, result);
     }
     if (request.method === "POST" && (url.pathname === "/v1/leads" || url.pathname === "/v1/incidents")) {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
+      const address = uniqueBuildingKey(payload.address_ref);
+      if (url.pathname === "/v1/leads" && (!address || !listTariffs({ address_ref: payload.address_ref }).tariffs?.some(t => t.id === payload.tariff_id && t.available))) {
+        return json(response, 400, { error: "unavailable_tariff_or_address" });
+      }
       const id = `${url.pathname.endsWith("leads") ? "lead" : "inc"}${Date.now().toString(36)}`;
       await mkdir(VAR, { recursive: true });
       await appendFile(join(VAR, "applications.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), id, kind: url.pathname, ...payload })}\n`);
-      await analytics.application(url.pathname, { ...payload, address_ref: uniqueBuildingKey(payload.address_ref) });
+      const context = toolContext(request, request.headers["x-skai-agent-session"]);
+      if (context && url.pathname === "/v1/leads") context.dialogue.outcome = "success";
+      await analytics.application(url.pathname, { ...payload, address_ref: address });
       return json(response, 200, { id, status: "created", kind: url.pathname.slice(4) });
     }
     if (!authorized(request)) {
@@ -549,8 +620,11 @@ const server = createServer(async (request, response) => {
       if (category === "VOICE") {
         // Voice is a channel override, not a topic: the topic is classified here.
         const voice = byUid(`voice:${dshMessage.uid}`);
-        const first = voice.history.length === 0;
-        const voiceTurn = await handleVoice({ uid: dshMessage.uid.toString(), text });
+        const { first, voiceTurn } = await serialTurn(`voice:${dshMessage.uid}`, async () => {
+          const first = !voice.history.length || voice.closed;
+          const voiceTurn = await trackDialogue(voice, "voice", text, category, () => handleVoice({ uid: dshMessage.uid.toString(), text }));
+          return { first, voiceTurn };
+        });
         if (voiceTurn.status !== 200) {
           response.writeHead(voiceTurn.status).end();
           return;
@@ -561,13 +635,13 @@ const server = createServer(async (request, response) => {
         await archive({ channel: "voice", uid: dshMessage.uid, input: text, reply });
         return protobuf(response, 200, encodeIngressMessage({ text: reply, client: false }));
       }
-      const result = await handleMessage({
+      const result = await serialTurn(`chat:${dshMessage.uid}`, () => trackDialogue(byUid(dshMessage.uid), "chat", text, category, () => handleMessage({
         uid: dshMessage.uid.toString(),
         category,
         text,
         image: dshMessage.message.media?.toString("base64"),
         media: dshMessage.message.media,
-      });
+      })));
       if (result.status !== 200) {
         response.writeHead(result.status).end();
         return;

@@ -19,21 +19,19 @@ const label = (at: string) => new Intl.DateTimeFormat('ru-RU', { timeZone: 'Euro
 <template>
   <div class="activity-chart">
     <svg viewBox="0 0 784 211" role="img" aria-label="График обращений в чате и по телефону за выбранный период">
-      <defs><linearGradient id="chat-fill" x2="0" y2="1"><stop stop-color="#64e9bd" stop-opacity=".29"/><stop offset="100%" stop-color="#64e9bd" stop-opacity="0"/></linearGradient></defs>
       <g v-for="tick in series.ticks" :key="tick">
-        <line x1="49" x2="757" :y1="series.y(tick)" :y2="series.y(tick)" stroke="#26333c" stroke-dasharray="3 5" />
+        <line x1="49" x2="757" :y1="series.y(tick)" :y2="series.y(tick)" stroke="var(--line)" stroke-dasharray="3 5" />
         <text x="37" :y="series.y(tick) + 4" text-anchor="end">{{ tick }}</text>
       </g>
       <template v-if="rows.length">
-        <path :d="`${series.chat} L757,178 L49,178 Z`" fill="url(#chat-fill)" />
-        <path :d="series.voice" stroke="#a997f8" stroke-width="2.3" stroke-linejoin="round" fill="none" />
-        <path :d="series.chat" stroke="#70ebc2" stroke-width="2.8" stroke-linejoin="round" fill="none" />
+        <path :d="series.voice" stroke="var(--chart-voice)" stroke-dasharray="5 4" stroke-width="2" stroke-linejoin="round" fill="none" />
+        <path :d="series.chat" stroke="var(--chart-chat)" stroke-width="2" stroke-linejoin="round" fill="none" />
         <g v-for="(row, i) in rows" :key="row.at">
           <text v-if="i % Math.ceil(rows.length / 6) === 0 || i === rows.length - 1" :x="series.x(i)" y="201" text-anchor="middle">{{ label(row.at) }}</text>
           <template v-if="focused === i">
-            <line :x1="series.x(i)" :x2="series.x(i)" y1="20" y2="178" stroke="#748791" stroke-dasharray="3 4" />
-            <circle :cx="series.x(i)" :cy="series.y(row.chat)" r="4" fill="#70ebc2" />
-            <circle :cx="series.x(i)" :cy="series.y(row.voice)" r="4" fill="#a997f8" />
+            <line :x1="series.x(i)" :x2="series.x(i)" y1="20" y2="178" stroke="var(--muted)" stroke-dasharray="3 4" />
+            <circle :cx="series.x(i)" :cy="series.y(row.chat)" r="4" fill="var(--chart-chat)" />
+            <circle :cx="series.x(i)" :cy="series.y(row.voice)" r="4" fill="var(--chart-voice)" />
           </template>
           <rect :x="series.x(i) - 354 / (rows.length - 1)" y="10" :width="708 / (rows.length - 1)" height="174" fill="transparent" @mouseenter="focused = i" @mouseleave="focused = null"><title>{{ label(row.at) }} · Чат: {{ row.chat }} · Звонки: {{ row.voice }}</title></rect>
         </g>

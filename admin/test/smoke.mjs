@@ -56,7 +56,7 @@ try {
   const page = await fetch(`${origin}/admin`)
   assert.equal(page.status, 200)
   const html = await page.text()
-  assert.match(html, /Центр аналитики/)
+  assert.match(html, /SKAI/)
   const asset = html.match(/(?:href|src)="(\/admin\/_nuxt\/[^"<>]+\.js)"/)?.[1]
   assert.ok(asset)
   assert.equal((await fetch(`${origin}${asset}`)).status, 200)
@@ -79,9 +79,9 @@ try {
     await pageView.goto(`${origin}/admin/`)
     await pageView.getByLabel('Пароль', { exact: true }).fill(password)
     await pageView.getByRole('button', { name: 'Войти' }).click()
-    await pageView.getByText('Поток обращений').waitFor()
+    await pageView.getByText('Доля успешных диалогов').waitFor()
     await pageView.getByRole('img', { name: /График обращений/ }).waitFor()
-    assert.equal(await pageView.getByText('НОВЫЙ СИГНАЛ ИЗ ЗВОНКА', { exact: false }).count(), 0)
+    assert.equal(await pageView.getByText('Демо-сигнал', { exact: true }).count(), 0)
   }
   const voice = (uid, text) => fetch(`${dsh}/v1/voice/message`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uid, text }) })
   assert.equal((await voice('address-only-test', 'Проверьте адрес на Невском проспекте, дом 28, квартира 17')).status, 200)
@@ -110,20 +110,60 @@ try {
   const voiceThread = threads.find(thread => thread.channel === 'voice')
   assert.match(JSON.stringify(await (await fetch(`${api}/conversations/${voiceThread.id}`, { headers })).json()), /не работает интернет/i)
   assert.equal((await fetch(`${detail}?before=invalid`, { headers })).status, 400)
+  assert.equal((await insights()).network.demoAlert, null) // debug traffic is not a live conversation
+  assert.equal((await transport('VOICE', 104n, 'Не работает интернет')).status, 200)
+  assert.equal((await transport('VOICE', 104n, 'На Невском проспекте, дом 28, квартира 17')).status, 200)
   assert.equal((await insights()).network.demoAlert.address, 'невский проспект|28')
-  assert.deepEqual((await (await fetch(`${dsh}/v1/ops/potential-outages`)).json()).potential_outages, [])
-  assert.deepEqual((await (await fetch(`${dsh}/v1/ops/signals`)).json()).signals, [])
+  const ops = (origin, path) => fetch(`${origin}/v1/ops/${path}`, { headers: { authorization: `Bearer ${token}` } })
+  assert.equal((await fetch(`${dsh}/v1/ops/signals`)).status, 401)
+  assert.deepEqual((await (await ops(dsh, 'potential-outages')).json()).potential_outages, [])
+  assert.deepEqual((await (await ops(dsh, 'signals')).json()).signals, [])
   if (pageView) {
     await pageView.getByRole('alert').filter({ hasText: 'Невский проспект, 28' }).waitFor({ timeout: 7500 })
     if (process.env.SKAI_SCREENSHOT) await pageView.screenshot({ path: process.env.SKAI_SCREENSHOT, fullPage: true })
     await pageView.setViewportSize({ width: 390, height: 844 })
-    await pageView.getByRole('button', { name: 'Сеть и аварии' }).click()
-    await pageView.getByText('Лента уведомлений').waitFor()
+    await pageView.getByRole('button', { name: 'Сбои сети' }).click()
+    await pageView.getByText('Зарегистрированные сигналы').waitFor()
     assert.ok(await pageView.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     await pageView.getByRole('button', { name: 'Диалоги', exact: true }).click()
     await pageView.getByRole('button', { name: /^Чат · / }).click()
     await pageView.getByText('Привет!', { exact: true }).waitFor()
     console.log('Browser passed: login, charts, automatic alert, mobile navigation, and transcript rendering.')
+  }
+  const liveDshPort = await port()
+  const liveDir = join(temp, 'live-analytics')
+  const liveDsh = `http://127.0.0.1:${liveDshPort}`
+  run('../dsh-server/src/server.js', { PORT: String(liveDshPort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
+    SKAI_VAR_DIR: join(temp, 'live-private'), SKAI_OUTAGES_DIR: join(temp, 'live-state'), SKAI_ANALYTICS_DIR: liveDir, DSH_API_TOKEN: token, SKAI_DSH_TURN_TIMEOUT_MS: '500' })
+  await wait(`${liveDsh}/v1/ops/outages`)
+  for (const [i, [category, apartment]] of [['TECH_SUPPORT', 17], ['VOICE', 17], ['TECH_SUPPORT', 18], ['TECH_SUPPORT', 19]].entries()) {
+    const uid = BigInt(200 + i)
+    assert.equal((await transport(category, uid, 'После оплаты не работает интернет', token, liveDsh)).status, 200)
+    assert.equal((await transport(category, uid, `На Невском проспекте, дом 28, квартира ${apartment}`, token, liveDsh)).status, 200)
+  }
+  assert.equal((await transport('SALES', 301n, 'TEST_LEAD', token, liveDsh)).status, 200)
+  assert.equal((await transport('TECH_SUPPORT', 302n, 'TEST_FAILURE', token, liveDsh)).status, 200)
+  assert.equal((await transport('HUMAN', 303n, 'Позовите оператора', token, liveDsh)).status, 200)
+  assert.equal((await transport('TECH_SUPPORT', 304n, 'TEST_FAILURE', token, liveDsh)).status, 200)
+  assert.equal((await transport('TECH_SUPPORT', 304n, 'Повторите проверку', token, liveDsh)).status, 200)
+  assert.equal((await transport('TECH_SUPPORT', 200n, 'Не работает интернет: на Невском проспекте, дом 28, квартира 20', token, liveDsh)).status, 200)
+  assert.equal((await transport('TECH_SUPPORT', 308n, 'Не работает интернет', token, liveDsh)).status, 200)
+  assert.equal((await transport('TECH_SUPPORT', 308n, 'На Лиговском проспекте, дом 100, квартира 21; проверяли на Невском', token, liveDsh)).status, 200)
+  assert.equal((await transport('TECH_SUPPORT', 305n, 'TEST_VISIT', token, liveDsh)).status, 200)
+  assert.equal((await transport('SALES', 306n, 'TEST_INVALID', token, liveDsh)).status, 200)
+  const concurrent = await Promise.all(['Проверьте скорость', 'Проверьте роутер'].map(text => transport('TECH_SUPPORT', 307n, text, token, liveDsh)))
+  assert.deepEqual(concurrent.map(response => response.status), [200, 200])
+  const { getInsights } = await import('../server/utils/insights.mjs')
+  const live = await getInsights({ dir: liveDir, range: '24h', channel: 'all' })
+  assert.deepEqual(live.outcomes, { success: 2, failure: 1, handoff: 1, unknown: 8, total: 12, decided: 3, rate: 2 / 3 })
+  assert.equal(live.network.active, 0)
+  assert.equal(live.network.signals[0].count, 3)
+  assert.equal(live.network.signals[0].flagged, true)
+  assert.equal(live.network.notifications.length, 1)
+  assert.doesNotMatch(await (await ops(liveDsh, 'potential-outages')).text(), /"apartments"|"note"/)
+  for (const [uid, fault] of [[401n, 'TEST_HANG'], [402n, 'TEST_EXIT']]) {
+    const responses = await Promise.all([fault, 'Повторите проверку'].map(text => transport('TECH_SUPPORT', uid, text, token, liveDsh)))
+    assert.deepEqual(responses.map(response => response.status).sort(), [200, 500])
   }
   assert.equal((await fetch(`${api}/logout`, { method: 'POST', headers: { ...headers, origin } })).status, 200)
   assert.equal((await fetch(`${api}/insights`, { headers })).status, 401)
@@ -136,6 +176,13 @@ try {
   const disabledLogin = await fetch(`${disabledOrigin}/admin/api/login`, { method: 'POST', headers: { origin: disabledOrigin, 'content-type': 'application/json' }, body: JSON.stringify({ password }) })
   assert.equal((await disabledLogin.clone().json()).conversations, false)
   assert.equal((await fetch(`${disabledOrigin}/admin/api/conversations`, { headers: { cookie: disabledLogin.headers.get('set-cookie').split(';')[0] } })).status, 404)
+  if (pageView) {
+    await pageView.goto(`${disabledOrigin}/admin/`)
+    await pageView.getByLabel('Пароль', { exact: true }).fill(password)
+    await pageView.getByRole('button', { name: 'Войти' }).click()
+    await pageView.getByRole('button', { name: 'Диалоги', exact: true }).click()
+    await pageView.getByText('Архив недоступен.', { exact: false }).waitFor()
+  }
   const restrictedOrigin = `http://127.0.0.1:${await port()}`
   run('.output/server/index.mjs', { NITRO_PORT: new URL(restrictedOrigin).port, NITRO_HOST: '127.0.0.1', NUXT_ADMIN_PASSWORD: password,
     NUXT_SECURE_COOKIE: '0', SKAI_CONVERSATIONS_DIR: conversations, SKAI_VIEW_CONVERSATIONS: '1', SKAI_STAFF_NETWORKS: '192.0.2.0/24', SKAI_ADMIN_TRAEFIK: '1', SKAI_ADMIN_PROXY_PEERS: '198.51.100.2/32' })
@@ -145,14 +192,15 @@ try {
   assert.equal((await fetch(`${restrictedOrigin}/admin/api/insights`, { headers: { cookie: externalCookie } })).status, 200)
   assert.equal((await fetch(`${restrictedOrigin}/admin/api/conversations/${chat.id}`, { headers: { cookie: externalCookie, 'x-real-ip': '192.0.2.5' } })).status, 404)
   const noCapturePort = await port()
+  const { readdir } = await import('node:fs/promises')
+  const archivedBefore = (await readdir(conversations)).sort()
   const noCapture = `http://127.0.0.1:${noCapturePort}`
   run('../dsh-server/src/server.js', { PORT: String(noCapturePort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
     SKAI_VAR_DIR: join(temp, 'private-disabled'), SKAI_CONVERSATIONS_DIR: conversations, DSH_API_TOKEN: token })
   await wait(`${noCapture}/v1/ops/outages`)
   assert.equal((await transport('SALES', 108n, 'Привет!', token, noCapture)).status, 200)
-  const { readdir } = await import('node:fs/promises')
-  assert.equal((await readdir(conversations)).length, 2)
-  console.log('Admin smoke passed: subpath assets, password login, protected transcripts, voice-triggered demo alert, and logout.')
+  assert.deepEqual((await readdir(conversations)).sort(), archivedBefore)
+  console.log('Admin smoke passed: login, protected transcripts, dialogue outcomes, live and demo network signals, and logout.')
 } catch (error) {
   for (const child of children) console.error(child.logs())
   throw error

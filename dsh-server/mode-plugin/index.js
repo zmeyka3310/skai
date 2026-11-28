@@ -40,6 +40,8 @@ VOICE — голосовой звонок. Это телефонный разг�
 что именно и до какого времени не работает (ETA только из данных), и не предлагай траблшутинг:
 пусть пользователь подождёт. Если активной аварии нет — не упоминай аварии и прошлые работы
 вообще и не придумывай «вчера были работы, сегодня закончились».
+Если абонент сообщает о неполадке и уже назвал улицу, дом и квартиру, проверь адрес инструментом
+с номером квартиры, даже если описание неполадки было в предыдущей реплике. Не угадывай квартиру.
 
 BILLING — биллинг. Не называй суммы и начисления, которых не знаешь; ссылки в личный кабинет
 бери из инструмента. Спорные списания — к оператору.
@@ -112,10 +114,10 @@ export async function apply(ctx, config) {
     if (!response.ok) throw new Error(`${path} -> ${response.status}`);
     return response.json();
   };
-  const post = async (path, body) => {
+  const post = async (path, body, exec) => {
     const response = await fetch(`${apiBase}${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-skai-agent-session": sessionOf(exec) },
       body: JSON.stringify(body),
     });
     if (!response.ok) throw new Error(`${path} -> ${response.status}`);
@@ -156,7 +158,7 @@ export async function apply(ctx, config) {
         tariff_id: { type: "string", required: true, description: "Выбранный тариф." },
         contact: { type: "string", description: "Обезличенный контакт, если пользователь его дал." },
       },
-      (args) => post("/v1/leads", args),
+      (args, exec) => post("/v1/leads", args, exec),
     ),
     makeTool(
       "skai_create_incident",
@@ -182,7 +184,7 @@ export async function apply(ctx, config) {
         window_id: { type: "string", required: true, description: "Идентификатор окна из skai_visit_windows." },
         comment: { type: "string", description: "Короткий комментарий к визиту без персональных данных." },
       },
-      (args) => post("/v1/visit/book", args),
+      (args, exec) => post("/v1/visit/book", args, exec),
     ),
     makeTool(
       "skai_billing_links",

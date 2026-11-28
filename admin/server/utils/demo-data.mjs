@@ -15,6 +15,8 @@ export function demoData(now) {
       events.push({ type: 'turn', at, channel, kind, category: channel === 'chat' ? category : null,
         intent: channel === 'chat' ? intent : null, deciderMs: channel === 'chat' ? 140 + t * 37 % 510 : null,
         agentMs: kind !== 'canned' ? 820 + t * 167 % 4100 : null, degraded: t % 67 === 0, outcome: t % 113 === 0 ? 'error' : null })
+      events.push({ type: 'dialogue', dialogue: `demo-${h}-${i}`, at, channel,
+        outcome: t % 19 === 0 ? 'handoff' : t % 13 === 0 || t % 43 === 0 ? 'success' : t % 37 === 0 ? 'failure' : 'unknown' })
       if (t % 13 === 0) events.push({ type: 'lead', at, address: buildings[t % 5], tariff: ['home-500', 'start-200', 'gigabit-1000'][Math.floor(t / 13) % 3] })
       if (t % 24 === 0) events.push({ type: 'incident', at, address: buildings[t % 5], severity: t % 5 === 0 ? 'high' : 'medium' })
       if (t % 19 === 0) events.push({ type: 'escalation', at, channel })

@@ -5,7 +5,7 @@ import { demoData } from './demo-data.mjs'
 const hour = 3600000
 export const ranges = { '24h': [24, 12], '7d': [168, 14], '30d': [720, 15] }
 export const channels = ['all', 'chat', 'voice']
-const types = ['turn', 'lead', 'incident', 'escalation', 'visit', 'notification']
+const types = ['turn', 'lead', 'incident', 'escalation', 'visit', 'notification', 'dialogue']
 const kinds = ['agent', 'voice_agent', 'canned', 'end', 'voice_end', 'end_guard', 'rejected', 'handoff', 'voice_handoff', 'voice_handoff_ask', 'voice_greeting']
 const categories = ['SALES', 'TECH_SUPPORT', 'BILLING', 'ABUSE', 'END', 'HUMAN']
 const finishes = ['completed', 'stop', 'end_turn', 'error', 'length', 'max_tokens', 'timeout', 'cancelled', 'aborted']
@@ -83,6 +83,20 @@ function percentile(rows, field) {
   return { p50: pick(.5), p95: pick(.95), samples: values.length }
 }
 
+function dialogueOutcomes(rows) {
+  const latest = new Map()
+  const outcomes = { success: 0, failure: 0, handoff: 0, unknown: 0 }
+  for (const row of rows) {
+    if (row.type !== 'dialogue' || !['chat', 'voice'].includes(row.channel) || !Object.hasOwn(outcomes, row.outcome) || typeof row.dialogue !== 'string') continue
+    const id = `${row.channel}:${row.dialogue}`
+    const at = timestamp(row.at)
+    if (!latest.has(id) || latest.get(id).at <= at) latest.set(id, { at, outcome: row.outcome, channel: row.channel })
+  }
+  for (const row of latest.values()) outcomes[row.outcome]++
+  const decided = outcomes.success + outcomes.failure
+  return { ...outcomes, total: latest.size, decided, rate: decided ? outcomes.success / decided : null, latest }
+}
+
 export function aggregate(data, { range, channel, now, demo = false, sources = {} }) {
   const [hours, bins] = ranges[range]
   const duration = hours * hour
@@ -107,6 +121,9 @@ export function aggregate(data, { range, channel, now, demo = false, sources = {
   const turns = current.filter(row => row.type === 'turn')
   const leads = current.filter(row => row.type === 'lead')
   const visits = current.filter(row => row.type === 'visit')
+  const { latest, ...outcomes } = dialogueOutcomes(current)
+  const dialogueActivity = slots.map(({ at }) => ({ at, chat: 0, voice: 0, leads: 0 }))
+  for (const row of latest.values()) dialogueActivity[Math.min(bins - 1, Math.floor((row.at - start) / step))][row.channel]++
   const order = (a, b) => timestamp(b.at) - timestamp(a.at)
   const outages = array(data.outages).flatMap(row => {
     const key = address(row?.address)
@@ -134,6 +151,7 @@ export function aggregate(data, { range, channel, now, demo = false, sources = {
 
   return {
     demo, generatedAt: iso(now), sources, channel, range,
+    outcomes, dialogueActivity,
     counts: aggregateRows(current), previous: aggregateRows(previous), activity: slots,
     topics: ranked(turns, row => pick(row.category, categories)), intents: ranked(turns, row => pick(row.intent, intents)),
     tariffs: ranked(leads, row => pick(row.tariff, tariffs)), buildings: ranked(current.filter(row => ['lead', 'incident'].includes(row.type)), row => address(row.address)),

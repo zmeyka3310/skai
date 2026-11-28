@@ -30,6 +30,10 @@ export function analyticsWriter(dir, { demo = false, clock = () => new Date(), o
 
   return {
     start() { return event({ type: "boot" }); },
+    dialogue(id, channel, outcome) {
+      if (!/^[0-9a-f-]{36}$/.test(id) || !["chat", "voice"].includes(channel) || !["success", "failure", "handoff", "unknown"].includes(outcome)) return;
+      return event({ type: "dialogue", dialogue: id, channel, outcome });
+    },
     turn(row) {
       const kind = pick(row.kind, ["agent", "voice_agent", "canned", "end", "voice_end", "end_guard", "rejected", "handoff", "voice_handoff_ask", "voice_handoff", "voice_greeting"]);
       if (!kind) return;
@@ -69,7 +73,7 @@ export function analyticsWriter(dir, { demo = false, clock = () => new Date(), o
     },
     notification(row) {
       const key = address(row.address_key);
-      if (key) return event({ type: "notification", channel: "voice", address: key, count: timings(row.apartment_count) });
+      if (key) return event({ type: "notification", channel: row.channel === "chat" ? "chat" : "voice", address: key, count: timings(row.apartment_count) });
     },
     async demoSignal(key, threshold, windowHours) {
       if (!demo || key !== demoBuilding || !dir) return false;
