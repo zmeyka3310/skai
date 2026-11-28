@@ -25,6 +25,7 @@ import {
   listOutages,
   listTariffs,
   loadOutages,
+  coverageQuality,
   districtStats,
   loadCoverage,
   lookupAddress,
@@ -636,7 +637,8 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return json(response, 200, { status: "ok", decider: await decider.health(), modes: [...AGENT_CATEGORIES], routers: routerRows,
-        coverage: coverageRows });
+        coverage: coverageRows,
+        ...coverageQuality() });
     }
     // Tool-facing synthetic data (the mode agents call these).
     if (request.method === "GET" && url.pathname === "/v1/facts/districts") return json(response, 200, { districts: districtStats() });

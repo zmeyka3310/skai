@@ -1,28 +1,41 @@
 #!/usr/bin/env node
 /**
- * Генератор синтетических данных покрытия SkyNet по Санкт-Петербургу.
+ * Генератор синтетического покрытия SkyNet по всем улицам Санкт-Петербурга.
  *
  *   node scripts/make-coverage.mjs
  *   node scripts/make-coverage.mjs --seed 42
+ *   node scripts/make-coverage.mjs --full
  *
- * Пишет data/coverage.json (рядом с каталогом scripts) и печатает сводку.
- * Без внешних зависимостей, детерминированный PRNG: один seed — один и тот же
- * файл. Названия улиц — реальные улицы Санкт-Петербурга, номера домов и
- * распределение покрытия синтетические; данные не описывают реальное покрытие.
+ * По умолчанию строит полное покрытие: 18 районов, все улицы из
+ * data/streets-spb.json и синтетические номера домов для каждой улицы.
+ * Скрипт не ходит в сеть: список улиц зафиксирован в data/streets-spb.json.
+ *
+ * Формат: districts -> quarters -> houses (схема прежняя). Если JSON больше
+ * 15 МБ, рядом пишется только coverage.json.gz; иначе — coverage.json.
+ * Без внешних зависимостей, детерминированный PRNG: один seed — один файл.
+ * Названия улиц настоящие, номера домов и покрытие синтетические.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const OUT_PATH = path.join(SCRIPT_DIR, "..", "data", "coverage.json");
+const DATA_DIR = path.resolve(SCRIPT_DIR, "..", "data");
+const STREETS_PATH = path.join(DATA_DIR, "streets-spb.json");
+const OUT_JSON = path.join(DATA_DIR, "coverage.json");
+const OUT_GZ = path.join(DATA_DIR, "coverage.json.gz");
 const DEFAULT_SEED = 20261128;
 const GENERATED_AT = "2026-11-28T00:00:00.000Z";
 const CITY = "Санкт-Петербург";
+const MAX_INLINE_BYTES = 15 * 1024 * 1024;
 
 const STATUSES = ["connected", "in_progress", "none"];
 const TECHNOLOGIES = ["fiber", "twisted"];
+const PROMO_CODE = "start-200";
+const PROMO_CHANCE = 0.18;
 
 /**
  * Профили по географическим секторам:
@@ -47,226 +60,47 @@ const SECTOR_LABELS = {
   center: "центр",
 };
 
-/** Привязка районов к сторонам света: север, запад, восток, юг, центр. */
-const SECTOR_BY_ID = {
-  primorsky: "north",
-  vyborgsky: "north",
-  vasileostrovsky: "west",
-  krasnoselsky: "west",
-  nevsky: "east",
-  moskovsky: "south",
-  kolpinsky: "south",
-  central: "center",
-  admiralteysky: "center",
-  petrogradsky: "center",
-};
-
-/** Дома в кварталах: 8–10 на квартал, но не меньше 25 на район. */
-const QUARTERS_PER_DISTRICT = 3;
-const MIN_HOUSES_PER_DISTRICT = 25;
-const QUARTER_MIN_HOUSES = 8;
-const QUARTER_MAX_HOUSES = 10;
-const PROMO_CHANCE = 0.18;
-const PROMO_CODE = "start-200";
-
 /**
- * Районы и кварталы. distance_km — условное расстояние от центра, монотонно
- * растёт от 1.5 до 18 км. Улицы — реальные улицы Санкт-Петербурга, дома
- * (номера и распределение покрытия) вымышлены.
+ * Все 18 административных районов Санкт-Петербурга в порядке роста
+ * условного расстояния от центра. ring — только геометрия, sector — профиль.
  */
 const DISTRICTS = [
-  {
-    id: "central",
-    name: "Центральный",
-    ring: "center",
-    distance_km: 1.5,
-    quarters: [
-      { name: "Квартал у Невского", streets: ["Невский проспект", "Садовая улица"] },
-      { name: "Квартал у Лиговского", streets: ["Лиговский проспект", "Гончарная улица"] },
-      {
-        name: "Квартал у Фонтанки",
-        streets: ["набережная реки Фонтанки", "улица Рубинштейна"],
-      },
-    ],
-  },
-  {
-    id: "admiralteysky",
-    name: "Адмиралтейский",
-    ring: "center",
-    distance_km: 2.1,
-    quarters: [
-      {
-        name: "Квартал у Адмиралтейства",
-        streets: ["Адмиралтейский проспект", "набережная реки Мойки"],
-      },
-      { name: "Квартал у Сенной площади", streets: ["Садовая улица", "Гороховая улица"] },
-      {
-        name: "Квартал у Мариинского театра",
-        streets: ["улица Декабристов", "Вознесенский проспект"],
-      },
-    ],
-  },
-  {
-    id: "petrogradsky",
-    name: "Петроградский",
-    ring: "center",
-    distance_km: 2.8,
-    quarters: [
-      {
-        name: "Квартал у Петропавловской крепости",
-        streets: ["Кронверкский проспект", "Каменноостровский проспект"],
-      },
-      {
-        name: "Квартал на Большом проспекте",
-        streets: ["Большой проспект П.С.", "Малый проспект П.С."],
-      },
-      {
-        name: "Квартал у Карповки",
-        streets: ["набережная реки Карповки", "улица Льва Толстого"],
-      },
-    ],
-  },
-  {
-    id: "vasileostrovsky",
-    name: "Василеостровский",
-    ring: "middle",
-    distance_km: 3.5,
-    quarters: [
-      {
-        name: "Квартал у Биржи",
-        streets: ["Университетская набережная", "набережная Лейтенанта Шмидта"],
-      },
-      {
-        name: "Квартал на Среднем проспекте",
-        streets: ["Средний проспект В.О.", "8-я линия В.О."],
-      },
-      {
-        name: "Квартал на Большом проспекте В.О.",
-        streets: ["Большой проспект В.О.", "Малый проспект В.О."],
-      },
-    ],
-  },
-  {
-    id: "moskovsky",
-    name: "Московский",
-    ring: "middle",
-    distance_km: 4.4,
-    quarters: [
-      {
-        name: "Квартал у Московских ворот",
-        streets: ["Московский проспект", "Киевская улица"],
-      },
-      {
-        name: "Квартал на Кузнецовской",
-        streets: ["Кузнецовская улица", "улица Фрунзе"],
-      },
-      {
-        name: "Квартал у Парка Победы",
-        streets: ["Бассейная улица", "Витебский проспект"],
-      },
-    ],
-  },
-  {
-    id: "nevsky",
-    name: "Невский",
-    ring: "middle",
-    distance_km: 5.6,
-    quarters: [
-      {
-        name: "Квартал у Александра Невского",
-        streets: ["проспект Обуховской Обороны", "улица Седова"],
-      },
-      {
-        name: "Квартал у Володарского моста",
-        streets: ["улица Бабушкина", "улица Дыбенко"],
-      },
-      {
-        name: "Квартал на Большевиков",
-        streets: ["проспект Большевиков", "Дальневосточный проспект"],
-      },
-    ],
-  },
-  {
-    id: "primorsky",
-    name: "Приморский",
-    ring: "outer",
-    distance_km: 7.4,
-    quarters: [
-      {
-        name: "Квартал у Комендантского",
-        streets: ["Комендантский проспект", "проспект Испытателей"],
-      },
-      {
-        name: "Квартал на Савушкина",
-        streets: ["улица Савушкина", "Приморский проспект"],
-      },
-      {
-        name: "Квартал у Чёрной речки",
-        streets: ["набережная Чёрной речки", "Богатырский проспект"],
-      },
-    ],
-  },
-  {
-    id: "vyborgsky",
-    name: "Выборгский",
-    ring: "outer",
-    distance_km: 10.1,
-    quarters: [
-      {
-        name: "Квартал у Лесной",
-        streets: ["Лесной проспект", "Большой Сампсониевский проспект"],
-      },
-      {
-        name: "Квартал на Энгельса",
-        streets: ["проспект Энгельса", "1-й Муринский проспект"],
-      },
-      {
-        name: "Квартал у Озерков",
-        streets: ["Выборгское шоссе", "проспект Тореза"],
-      },
-    ],
-  },
-  {
-    id: "krasnoselsky",
-    name: "Красносельский",
-    ring: "outer",
-    distance_km: 14.2,
-    quarters: [
-      {
-        name: "Квартал на проспекте Ветеранов",
-        streets: ["проспект Ветеранов", "улица Доблести"],
-      },
-      {
-        name: "Квартал у Южно-Приморского парка",
-        streets: ["улица Маршала Захарова", "проспект Народного Ополчения"],
-      },
-      {
-        name: "Квартал у Сосновой Поляны",
-        streets: ["улица Партизана Германа", "Красносельское шоссе"],
-      },
-    ],
-  },
-  {
-    id: "kolpinsky",
-    name: "Колпинский",
-    ring: "outer",
-    distance_km: 18.0,
-    quarters: [
-      {
-        name: "Квартал у Ижорского завода",
-        streets: ["улица Труда", "набережная реки Ижоры"],
-      },
-      {
-        name: "Квартал на улице Ленина",
-        streets: ["улица Ленина", "проспект Ленина"],
-      },
-      {
-        name: "Квартал у Чухонки",
-        streets: ["улица Красных Партизан", "улица Металлургов"],
-      },
-    ],
-  },
+  { id: "central", name: "Центральный", ring: "center", distance_km: 1.5, sector: "center" },
+  { id: "admiralteysky", name: "Адмиралтейский", ring: "center", distance_km: 2.1, sector: "center" },
+  { id: "petrogradsky", name: "Петроградский", ring: "center", distance_km: 2.8, sector: "center" },
+  { id: "vasileostrovsky", name: "Василеостровский", ring: "middle", distance_km: 3.5, sector: "west" },
+  { id: "frunzensky", name: "Фрунзенский", ring: "middle", distance_km: 4.2, sector: "south" },
+  { id: "moskovsky", name: "Московский", ring: "middle", distance_km: 4.8, sector: "south" },
+  { id: "nevsky", name: "Невский", ring: "middle", distance_km: 5.6, sector: "east" },
+  { id: "kirovsky", name: "Кировский", ring: "middle", distance_km: 6.2, sector: "south" },
+  { id: "krasnogvardeysky", name: "Красногвардейский", ring: "middle", distance_km: 6.8, sector: "east" },
+  { id: "vyborgsky", name: "Выборгский", ring: "middle", distance_km: 7.5, sector: "north" },
+  { id: "kalininsky", name: "Калининский", ring: "outer", distance_km: 8.2, sector: "north" },
+  { id: "primorsky", name: "Приморский", ring: "outer", distance_km: 9.5, sector: "north" },
+  { id: "krasnoselsky", name: "Красносельский", ring: "outer", distance_km: 12.0, sector: "west" },
+  { id: "pushkinsky", name: "Пушкинский", ring: "outer", distance_km: 14.0, sector: "south" },
+  { id: "petrodvortsovy", name: "Петродворцовый", ring: "outer", distance_km: 15.5, sector: "west" },
+  { id: "kolpinsky", name: "Колпинский", ring: "outer", distance_km: 16.5, sector: "south" },
+  { id: "kurortny", name: "Курортный", ring: "outer", distance_km: 17.2, sector: "north" },
+  { id: "kronshtadtsky", name: "Кронштадтский", ring: "outer", distance_km: 18.0, sector: "west" },
 ];
+
+/** Правдоподобное число домов на улицу: зависит от типа улицы, 10–120. */
+const HOUSE_RANGES = {
+  улица: [30, 100],
+  проспект: [50, 120],
+  переулок: [10, 50],
+  линия: [20, 80],
+  набережная: [30, 100],
+  шоссе: [40, 120],
+  площадь: [10, 40],
+  аллея: [10, 60],
+  бульвар: [20, 70],
+  проезд: [10, 60],
+  дорога: [20, 80],
+  дорожка: [10, 30],
+  тупик: [10, 30],
+};
 
 /** mulberry32: маленький детерминированный PRNG, без зависимостей. */
 function createRng(seed) {
@@ -295,8 +129,8 @@ function shuffle(items, rng) {
 
 /**
  * Набор статусов района по профилю сектора. Пропорции задаются явно, затем
- * перемешиваются, поэтому направление сохраняется при любом seed, а каждый
- * статус гарантированно встречается хотя бы один раз.
+ * перемешиваются: направление сохраняется при любом seed, а каждый статус
+ * гарантированно встречается хотя бы один раз.
  */
 function makeStatusBag(sector, total, rng) {
   const profile = SECTOR_PROFILE[sector];
@@ -313,18 +147,11 @@ function makeStatusBag(sector, total, rng) {
   return shuffle(bag, rng);
 }
 
-/** Размеры кварталов 8–10, суммарно не меньше 25 домов на район. */
-function makeQuarterSizes(rng) {
-  const sizes = Array.from({ length: QUARTERS_PER_DISTRICT }, () =>
-    QUARTER_MIN_HOUSES + rng.int(QUARTER_MAX_HOUSES - QUARTER_MIN_HOUSES + 1),
-  );
-  while (sizes.reduce((sum, size) => sum + size, 0) < MIN_HOUSES_PER_DISTRICT) {
-    const candidates = sizes
-      .map((size, index) => (size < QUARTER_MAX_HOUSES ? index : -1))
-      .filter((index) => index >= 0);
-    sizes[rng.pick(candidates)] += 1;
-  }
-  return sizes;
+function drawHouseCount(type, rng) {
+  const range = HOUSE_RANGES[type];
+  assert.ok(range, `неизвестный тип улицы: ${type}`);
+  assert.ok(range[0] >= 10 && range[1] <= 120 && range[0] <= range[1]);
+  return range[0] + rng.int(range[1] - range[0] + 1);
 }
 
 function pickFiberSpeed(rng) {
@@ -341,22 +168,8 @@ function pickEta(rng) {
   return date.toISOString().slice(0, 10);
 }
 
-/** Уникальный в пределах города адрес: реальная улица, синтетический номер. */
-function drawAddress(streets, usedAddresses, rng) {
-  for (let attempt = 0; attempt < 1000; attempt += 1) {
-    const street = rng.pick(streets);
-    const house = String(1 + rng.int(120));
-    const key = `${street}|${house}`;
-    if (!usedAddresses.has(key)) {
-      usedAddresses.add(key);
-      return { street, house };
-    }
-  }
-  throw new Error("не удалось подобрать уникальный адрес");
-}
-
-function makeHouse(status, address, sector, rng) {
-  const base = { street: address.street, house: address.house, status };
+function makeHouse(status, street, house, sector, rng) {
+  const base = { street, house, status };
   if (status === "connected") {
     const twisted = rng.next() < SECTOR_PROFILE[sector].twisted;
     return {
@@ -379,29 +192,88 @@ function makeHouse(status, address, sector, rng) {
   return { ...base, technology: null, max_mbps: null, eta: null, promo: null };
 }
 
-function buildCoverage(seed) {
-  const rng = createRng(seed);
-  const usedAddresses = new Set();
-  const districts = DISTRICTS.map((district) => {
-    const sector = SECTOR_BY_ID[district.id];
-    const sizes = makeQuarterSizes(rng);
-    const totalHouses = sizes.reduce((sum, size) => sum + size, 0);
-    const statuses = makeStatusBag(sector, totalHouses, rng);
+/** Три квартала на район — техническая алфавитная группировка улиц. */
+function splitIntoQuarters(streets) {
+  assert.ok(streets.length >= 3, "в районе должно быть минимум 3 улицы");
+  const base = Math.floor(streets.length / 3);
+  const remainder = streets.length % 3;
+  const sizes = [base + (remainder > 0 ? 1 : 0), base + (remainder > 1 ? 1 : 0), base];
+  const quarters = [];
+  let offset = 0;
+  for (let i = 0; i < sizes.length; i += 1) {
+    quarters.push({
+      name: `Квартал ${i + 1}`,
+      streets: streets.slice(offset, offset + sizes[i]),
+    });
+    offset += sizes[i];
+  }
+  assert.equal(offset, streets.length);
+  return quarters;
+}
 
-    let houseIndex = 0;
-    const quarters = district.quarters.map((quarter, quarterIndex) => {
+function loadStreetSource() {
+  assert.ok(existsSync(STREETS_PATH), `нет файла со улицами: ${STREETS_PATH}`);
+  const source = JSON.parse(readFileSync(STREETS_PATH, "utf8"));
+  assert.ok(Array.isArray(source.districts), "в streets-spb.json нет districts");
+  assert.equal(source.districts.length, DISTRICTS.length, "в источнике должны быть все 18 районов");
+
+  const byDistrict = new Map();
+  for (const district of source.districts) {
+    assert.ok(Array.isArray(district.streets) && district.streets.length > 0, district.id);
+    assert.ok(!byDistrict.has(district.id), `повтор района в источнике: ${district.id}`);
+    byDistrict.set(district.id, district.streets);
+  }
+  assert.equal(byDistrict.size, DISTRICTS.length, "в источнике лишние районы");
+  for (const district of DISTRICTS) {
+    const streets = byDistrict.get(district.id);
+    assert.ok(streets && streets.length > 0, `в источнике нет улиц района ${district.id}`);
+  }
+  return byDistrict;
+}
+
+function buildCoverage(seed, streetsByDistrict) {
+  const rng = createRng(seed);
+  const districts = DISTRICTS.map((district) => {
+    const streetDefs = streetsByDistrict.get(district.id);
+    const quarterDefs = splitIntoQuarters(streetDefs);
+
+    const quarterPlans = quarterDefs.map((quarter) => ({
+      name: quarter.name,
+      streets: quarter.streets.map((street) => ({
+        street,
+        count: drawHouseCount(street.type, rng),
+      })),
+    }));
+    const totalHouses = quarterPlans.reduce(
+      (sum, quarter) => sum + quarter.streets.reduce((s, street) => s + street.count, 0),
+      0,
+    );
+    const statuses = makeStatusBag(district.sector, totalHouses, rng);
+
+    let statusIndex = 0;
+    const quarters = quarterPlans.map((quarterPlan, quarterIndex) => {
       const houses = [];
-      for (let i = 0; i < sizes[quarterIndex]; i += 1) {
-        const address = drawAddress(quarter.streets, usedAddresses, rng);
-        houses.push(makeHouse(statuses[houseIndex], address, sector, rng));
-        houseIndex += 1;
+      for (const streetPlan of quarterPlan.streets) {
+        for (let number = 1; number <= streetPlan.count; number += 1) {
+          houses.push(
+            makeHouse(
+              statuses[statusIndex],
+              streetPlan.street.name,
+              String(number),
+              district.sector,
+              rng,
+            ),
+          );
+          statusIndex += 1;
+        }
       }
       return {
         id: `${district.id}-q${quarterIndex + 1}`,
-        name: quarter.name,
+        name: quarterPlan.name,
         houses,
       };
     });
+    assert.equal(statusIndex, totalHouses, `${district.id}: не все статусы назначены`);
 
     return {
       id: district.id,
@@ -426,35 +298,58 @@ function isValidIsoDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-/** Проверки контракта данных: статусы, поля, ETA, уникальность адресов. */
-function validateCoverage(data) {
+/** Проверки контракта, полноты улиц, уникальности адресов и секторных правил. */
+function validateCoverage(data, streetsByDistrict) {
+  assert.deepEqual(Object.keys(data).sort(), ["city", "districts", "generated_at", "seed"].sort());
   assert.equal(data.generated_at, GENERATED_AT);
   assert.equal(data.city, CITY);
-  assert.equal(data.districts.length, 10, "должно быть 10 районов");
-  assert.equal(new Set(data.districts.map((d) => d.id)).size, 10, "id районов уникальны");
+  assert.equal(data.districts.length, DISTRICTS.length);
+  assert.deepEqual(
+    data.districts.map((district) => district.id),
+    DISTRICTS.map((district) => district.id),
+  );
 
-  const seenIds = new Set();
+  const sourceStreets = new Set();
+  for (const streets of streetsByDistrict.values()) {
+    for (const street of streets) {
+      assert.ok(street && typeof street.name === "string" && street.name.trim().length > 0);
+      assert.ok(!sourceStreets.has(street.name), `повтор улицы в источнике: ${street.name}`);
+      sourceStreets.add(street.name);
+    }
+  }
+
   const seenAddresses = new Set();
+  const housesByStreet = new Map();
   let housesTotal = 0;
 
-  for (const district of data.districts) {
-    assert.ok(["center", "middle", "outer"].includes(district.ring), district.id);
-    assert.ok(Number.isFinite(district.distance_km), district.id);
+  for (let districtIndex = 0; districtIndex < data.districts.length; districtIndex += 1) {
+    const district = data.districts[districtIndex];
+    const config = DISTRICTS[districtIndex];
+    assert.equal(district.name, config.name);
+    assert.equal(district.ring, config.ring);
+    assert.equal(district.distance_km, config.distance_km);
+    assert.ok(
+      districtIndex === 0 || district.distance_km > data.districts[districtIndex - 1].distance_km,
+      "distance_km должен возрастать",
+    );
     assert.equal(district.quarters.length, 3, `${district.id}: нужно 3 квартала`);
 
     const districtStatuses = new Set();
+    const districtHouses = [];
     for (const quarter of district.quarters) {
-      assert.ok(!seenIds.has(quarter.id), `повтор id квартала: ${quarter.id}`);
-      seenIds.add(quarter.id);
-      assert.ok(quarter.houses.length >= 8 && quarter.houses.length <= 10, quarter.id);
+      assert.match(quarter.id, new RegExp(`^${district.id}-q[1-3]$`));
+      assert.equal(typeof quarter.name, "string");
+      assert.ok(quarter.name.length > 0);
+      assert.ok(quarter.houses.length > 0, `${quarter.id}: пустой квартал`);
 
       for (const house of quarter.houses) {
         housesTotal += 1;
+        districtHouses.push(house);
         assert.ok(STATUSES.includes(house.status), `${quarter.id}: статус ${house.status}`);
         districtStatuses.add(house.status);
 
         assert.equal(typeof house.street, "string");
-        assert.ok(house.street.length > 0);
+        assert.ok(house.street.trim().length > 0);
         assert.match(house.house, /^\d+$/);
         assert.ok(Number(house.house) >= 1 && Number(house.house) <= 120);
 
@@ -462,13 +357,16 @@ function validateCoverage(data) {
         assert.ok(!seenAddresses.has(addressKey), `повтор адреса: ${addressKey}`);
         seenAddresses.add(addressKey);
 
+        if (!housesByStreet.has(house.street)) housesByStreet.set(house.street, []);
+        housesByStreet.get(house.street).push(Number(house.house));
+
         if (house.status === "connected") {
           assert.ok(TECHNOLOGIES.includes(house.technology), `${addressKey}: technology`);
           assert.ok(Number.isInteger(house.max_mbps) && house.max_mbps > 0, addressKey);
           assert.equal(house.eta, null, `${addressKey}: eta только у in_progress`);
         } else if (house.status === "in_progress") {
-          assert.ok(TECHNOLOGIES.includes(house.technology), `${addressKey}: technology`);
-          assert.ok(Number.isInteger(house.max_mbps) && house.max_mbps > 0, addressKey);
+          assert.equal(house.technology, "fiber", `${addressKey}: technology`);
+          assert.equal(house.max_mbps, 1000, addressKey);
           assert.ok(isValidIsoDate(house.eta), `${addressKey}: eta`);
           assert.ok(house.eta.startsWith("2027-"), `${addressKey}: eta должен быть в 2027`);
         } else {
@@ -488,9 +386,6 @@ function validateCoverage(data) {
       assert.ok(districtStatuses.has(status), `${district.id}: нет статуса ${status}`);
     }
 
-    const sector = SECTOR_BY_ID[district.id];
-    assert.ok(sector, `${district.id}: не задан сектор`);
-    const districtHouses = district.quarters.flatMap((quarter) => quarter.houses);
     const countStatus = (status) =>
       districtHouses.filter((house) => house.status === status).length;
     const connectedCount = countStatus("connected");
@@ -500,13 +395,13 @@ function validateCoverage(data) {
       (house) => house.status === "connected" && house.technology === "twisted",
     ).length;
 
-    if (sector === "north") {
+    if (config.sector === "north") {
       assert.ok(
         connectedCount / districtHouses.length >= 0.6,
         `${district.id}: на севере должно быть много connected`,
       );
       assert.equal(connectedTwisted, 0, `${district.id}: на севере только оптика`);
-    } else if (sector === "west") {
+    } else if (config.sector === "west") {
       assert.ok(
         connectedCount / districtHouses.length >= 0.5,
         `${district.id}: на западе должно быть много connected`,
@@ -516,12 +411,12 @@ function validateCoverage(data) {
         connectedCount,
         `${district.id}: на западе только витая пара`,
       );
-    } else if (sector === "east") {
+    } else if (config.sector === "east") {
       assert.ok(
         inProgressCount > connectedCount && inProgressCount / districtHouses.length >= 0.4,
         `${district.id}: на востоке должно доминировать in_progress`,
       );
-    } else if (sector === "south") {
+    } else if (config.sector === "south") {
       assert.ok(
         noneCount / districtHouses.length >= 0.6,
         `${district.id}: на юге должно быть много none`,
@@ -529,11 +424,22 @@ function validateCoverage(data) {
     }
   }
 
-  assert.ok(housesTotal >= 250 && housesTotal <= 300, `домов ${housesTotal}, нужно 250–300`);
+  assert.equal(housesByStreet.size, sourceStreets.size, "не все улицы источника попали в данные");
+  for (const street of sourceStreets) {
+    assert.ok(housesByStreet.has(street), `в данных нет улицы: ${street}`);
+  }
+  for (const [street, numbers] of housesByStreet) {
+    assert.ok(numbers.length >= 10 && numbers.length <= 120, `${street}: домов ${numbers.length}`);
+    numbers.sort((a, b) => a - b);
+    for (let i = 0; i < numbers.length; i += 1) {
+      assert.equal(numbers[i], i + 1, `${street}: номера домов должны идти 1..N`);
+    }
+  }
+  assert.ok(housesTotal >= 250000, `домов ${housesTotal}, ожидалось полное покрытие`);
 }
 
 function summarize(data) {
-  const houses = data.districts.flatMap((district) =>
+  const allHouses = data.districts.flatMap((district) =>
     district.quarters.flatMap((quarter) => quarter.houses),
   );
   const quarters = data.districts.reduce((sum, district) => sum + district.quarters.length, 0);
@@ -545,23 +451,64 @@ function summarize(data) {
       { districts: 0, houses: 0, connected: 0, in_progress: 0, none: 0 },
     ]),
   );
+  const streets = new Set();
+  const etas = [];
   let promo = 0;
-  for (const district of data.districts) {
-    const sectorStats = bySector[SECTOR_BY_ID[district.id]];
+
+  for (let i = 0; i < data.districts.length; i += 1) {
+    const district = data.districts[i];
+    const sectorStats = bySector[DISTRICTS[i].sector];
     sectorStats.districts += 1;
     for (const house of district.quarters.flatMap((quarter) => quarter.houses)) {
+      streets.add(house.street);
       byStatus[house.status] += 1;
       byTechnology[house.technology ?? "none"] += 1;
       sectorStats.houses += 1;
       sectorStats[house.status] += 1;
       if (house.promo) promo += 1;
+      if (house.eta) etas.push(house.eta);
     }
   }
-  return { houses: houses.length, quarters, byStatus, byTechnology, bySector, promo };
+  etas.sort();
+
+  return {
+    districts: data.districts.length,
+    quarters,
+    streets: streets.size,
+    houses: allHouses.length,
+    byStatus,
+    byTechnology,
+    bySector,
+    promo,
+    etaMin: etas[0] ?? null,
+    etaMax: etas[etas.length - 1] ?? null,
+  };
+}
+
+function formatBytes(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} МБ`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+  return `${bytes} Б`;
+}
+
+function writeOutput(json) {
+  assert.equal(path.dirname(OUT_JSON), DATA_DIR);
+  assert.equal(path.dirname(OUT_GZ), DATA_DIR);
+  const raw = Buffer.from(json, "utf8");
+  if (raw.length > MAX_INLINE_BYTES) {
+    const gzip = gzipSync(raw, { level: 9 });
+    writeFileSync(OUT_GZ, gzip);
+    rmSync(OUT_JSON, { force: true });
+    return { path: OUT_GZ, rawBytes: raw.length, fileBytes: gzip.length, gzip: true };
+  }
+  writeFileSync(OUT_JSON, raw);
+  rmSync(OUT_GZ, { force: true });
+  return { path: OUT_JSON, rawBytes: raw.length, fileBytes: raw.length, gzip: false };
 }
 
 function parseArgs(argv) {
   let seed = DEFAULT_SEED;
+  let full = true;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--seed" || arg.startsWith("--seed=")) {
@@ -570,30 +517,46 @@ function parseArgs(argv) {
       assert.match(raw, /^\d+$/, `seed должен быть неотрицательным целым: ${raw}`);
       seed = Number(raw);
       assert.ok(Number.isSafeInteger(seed), `seed вне безопасного диапазона: ${raw}`);
+    } else if (arg === "--full") {
+      full = true;
     } else if (arg === "--help" || arg === "-h") {
-      console.log("Usage: node scripts/make-coverage.mjs [--seed N]");
+      console.log("Usage: node scripts/make-coverage.mjs [--seed N] [--full]");
       console.log(`  --seed N   seed PRNG (по умолчанию ${DEFAULT_SEED})`);
+      console.log("  --full     полное покрытие по всем улицам (режим по умолчанию)");
       process.exit(0);
     } else {
       throw new Error(`неизвестный аргумент: ${arg}`);
     }
   }
-  return { seed };
+  return { seed, full };
 }
 
 function main() {
-  const { seed } = parseArgs(process.argv.slice(2));
-  const data = buildCoverage(seed);
-  validateCoverage(data);
+  const startedAt = process.hrtime.bigint();
+  const { seed, full } = parseArgs(process.argv.slice(2));
+  assert.equal(full, true, "режим full обязателен: выборка больше не поддерживается");
+
+  const streetsByDistrict = loadStreetSource();
+  const data = buildCoverage(seed, streetsByDistrict);
+  validateCoverage(data, streetsByDistrict);
   const summary = summarize(data);
+  const json = `${JSON.stringify(data, null, 2)}\n`;
+  const written = writeOutput(json);
+  const sha256 = createHash("sha256").update(readFileSync(written.path)).digest("hex");
+  const elapsedMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
 
-  mkdirSync(path.dirname(OUT_PATH), { recursive: true });
-  writeFileSync(OUT_PATH, `${JSON.stringify(data, null, 2)}\n`, "utf8");
-
-  const displayPath = path.relative(process.cwd(), OUT_PATH) || OUT_PATH;
-  console.log(`Записано: ${displayPath}`);
+  const displayPath = path.relative(process.cwd(), written.path) || written.path;
+  console.log(`Режим: full, seed: ${seed}`);
   console.log(
-    `Районов: ${data.districts.length}, кварталов: ${summary.quarters}, домов: ${summary.houses}`,
+    `Файл: ${displayPath} — ${formatBytes(written.fileBytes)} (${written.fileBytes} байт)`,
+  );
+  console.log(
+    `JSON до сжатия: ${formatBytes(written.rawBytes)} (${written.rawBytes} байт)` +
+      (written.gzip ? ", записан gzip" : ", записан обычный JSON"),
+  );
+  console.log(
+    `Районов: ${summary.districts}, кварталов: ${summary.quarters}, ` +
+      `улиц: ${summary.streets}, домов: ${summary.houses}`,
   );
   console.log(
     `Статусы: connected ${summary.byStatus.connected}, ` +
@@ -611,7 +574,11 @@ function main() {
     );
   }).join(", ");
   console.log(`Секторы (дома/connected/in_progress/none): ${sectorLine}`);
-  console.log(`Промо ${PROMO_CODE}: ${summary.promo}; seed: ${data.seed}`);
+  console.log(
+    `Промо ${PROMO_CODE}: ${summary.promo}; ETA: ${summary.etaMin}..${summary.etaMax}`,
+  );
+  console.log(`SHA-256: ${sha256}`);
+  console.log(`Время генерации: ${(elapsedMs / 1000).toFixed(1)} с`);
 }
 
 try {

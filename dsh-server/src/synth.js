@@ -22,6 +22,7 @@ const streetCore = (street) => streetNorm(street).replace(TYPE_WORDS, " ").repla
 // With the full city there are 100k+ houses: bucket by house number so a lookup stays O(1)-ish.
 let byNumber = new Map();
 let streetDistricts = new Map();
+let ambiguous = new Map(); // street|house seen in several districts (same name, different area)
 const reindex = () => {
   byNumber = new Map();
   for (const [houseKey, entry] of HOUSES) {
@@ -59,10 +60,18 @@ export async function loadCoverage(file) {
   const text = file.endsWith(".gz") ? (await import("node:zlib")).gunzipSync(raw).toString("utf8") : raw.toString("utf8");
   const parsed = JSON.parse(text);
   const merged = new Map(HOUSES);
+  ambiguous = new Map();
   for (const district of parsed.districts ?? []) {
     for (const quarter of district.quarters ?? []) {
       for (const house of quarter.houses ?? []) {
-        merged.set(key(house.street, house.house), {
+        const houseKey = key(house.street, house.house);
+        const previous = merged.get(houseKey);
+        if (previous && previous.district !== district.name) {
+          const bucket = ambiguous.get(houseKey) ?? [];
+          bucket.push(previous.district, district.name);
+          ambiguous.set(houseKey, [...new Set(bucket)]);
+        }
+        merged.set(houseKey, {
           street: house.street,
           house: String(house.house),
           district: district.name,
@@ -279,4 +288,9 @@ export function districtStats() {
     connected_share: bucket.houses ? Math.round((bucket.connected / bucket.houses) * 100) / 100 : 0,
     in_progress_share: bucket.houses ? Math.round((bucket.in_progress / bucket.houses) * 100) / 100 : 0,
   }));
+}
+
+
+export function coverageQuality() {
+  return { ambiguous_addresses: ambiguous.size };
 }
