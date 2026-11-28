@@ -341,3 +341,25 @@ export function districtStats() {
 export function coverageQuality() {
   return { ambiguous_addresses: ambiguous.size };
 }
+
+
+/** External services: their own outages and blocks are not the provider's fault. */
+let services = [];
+
+export async function loadServices(file) {
+  const { readFile } = await import("node:fs/promises");
+  try {
+    services = JSON.parse(await readFile(file, "utf8")).services ?? [];
+  } catch {
+    services = [];
+  }
+}
+
+export function serviceStatus(query) {
+  const text = String(query ?? "").toLowerCase();
+  return services.find((service) => service.aliases.some((alias) => text.includes(alias))) ?? null;
+}
+
+export function listServices() {
+  return services;
+}

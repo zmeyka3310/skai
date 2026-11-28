@@ -30,7 +30,10 @@ import {
   coverageQuality,
   districtStats,
   loadCoverage,
+  listServices,
+  loadServices,
   lookupAddress,
+  serviceStatus,
   routerVerdict,
   setOutage,
 } from "./synth.js";
@@ -262,8 +265,21 @@ function cannedFor(mode, intent, text) {
 }
 
 /** One turn: pick the reply by category, then by a decider routing round or the mode agent. */
+/** A named external service with a known problem is answered without troubleshooting. */
+function externalServiceReply(text) {
+  const service = serviceStatus(text);
+  if (!service || service.status === "ok") return null;
+  if (service.status === "blocked") {
+    return `${service.name} — ${service.scope}. Провайдер тут ни при чём: доступ ограничен не на нашей стороне, и обход мы не настраиваем.`;
+  }
+  return `${service.name} — ${service.scope}. Это не только у вас и не на стороне провайдера: наша линия в порядке. Траблшутинг не нужен, дождитесь восстановления сервиса.`;
+}
+
 async function answer({ category, text, image, uid, state, channel = "chat" }) {
   if (!AGENT_CATEGORIES.has(category) && category !== "VOICE") return { text: "", kind: "noop" };
+
+  const external = externalServiceReply(text);
+  if (external) return { text: external, kind: "canned", mode: channel === "voice" ? "VOICE" : category, external_service: true };
 
   if (channel === "voice") {
     // A call is one voice mode: no routing round, no canned replies, the agent answers.
@@ -550,6 +566,7 @@ const coveragePath = process.env.SKAI_COVERAGE_FILE ?? ["coverage.json", "covera
   .map((name) => join(ROOT, "data", name))
   .find((path) => existsSync(path));
 const coverageRows = coveragePath ? await loadCoverage(coveragePath) : 0;
+await loadServices(join(ROOT, "data", "services.json"));
 await loadOutages(OUTAGES_FILE);
 await loadConfig(CONFIG_FILE);
 await saveSignals(SIGNALS_FILE);
@@ -657,6 +674,7 @@ const server = createServer(async (request, response) => {
         ...coverageQuality() });
     }
     // Tool-facing synthetic data (the mode agents call these).
+    if (request.method === "GET" && url.pathname === "/v1/facts/services") return json(response, 200, { services: listServices() });
     if (request.method === "GET" && url.pathname === "/v1/facts/districts") return json(response, 200, { districts: districtStats() });
     if (request.method === "GET" && url.pathname === "/v1/facts/billing") return json(response, 200, billing());
     if (request.method === "GET" && url.pathname === "/v1/visit/windows") return json(response, 200, requests.windows());

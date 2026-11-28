@@ -1,0 +1,16 @@
+{
+  "updated_at": "2026-11-28T21:00:00.000Z",
+  "note": "Синтетический статус внешних сервисов: провайдер не отвечает за сбои на их стороне.",
+  "services": [
+    { "id": "youtube", "name": "YouTube", "aliases": ["youtube", "ютуб", "ютюб"], "status": "degraded", "scope": "сбой на стороне сервиса, часть видео не грузится", "eta": null },
+    { "id": "telegram", "name": "Telegram", "aliases": ["telegram", "телеграм", "тг"], "status": "ok", "scope": null, "eta": null },
+    { "id": "instagram", "name": "Instagram", "aliases": ["instagram", "инстаграм", "инста"], "status": "blocked", "scope": "сервис недоступен на территории РФ, ограничение не на стороне провайдера", "eta": null },
+    { "id": "whatsapp", "name": "WhatsApp", "aliases": ["whatsapp", "ватсап", "вотсап"], "status": "ok", "scope": null, "eta": null },
+    { "id": "discord", "name": "Discord", "aliases": ["discord", "дискорд"], "status": "degraded", "scope": "сбой на стороне сервиса, войс может отваливаться", "eta": null },
+    { "id": "twitch", "name": "Twitch", "aliases": ["twitch", "твич"], "status": "ok", "scope": null, "eta": null },
+    { "id": "netflix", "name": "Netflix", "aliases": ["netflix", "нетфликс"], "status": "ok", "scope": null, "eta": null },
+    { "id": "steam", "name": "Steam", "aliases": ["steam", "стим"], "status": "degraded", "scope": "сбой на стороне сервиса, магазин и загрузки", "eta": null },
+    { "id": "vk", "name": "VK", "aliases": ["vk", "вк", "вконтакте"], "status": "ok", "scope": null, "eta": null },
+    { "id": "tiktok", "name": "TikTok", "aliases": ["tiktok", "тикток"], "status": "ok", "scope": null, "eta": null }
+  ]
+}
