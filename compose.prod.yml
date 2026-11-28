@@ -6,6 +6,8 @@ services:
     build: !reset null
     image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-middleware:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
     restart: unless-stopped
+    environment:
+      SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-0}"
     labels:
       traefik.docker.network: skai-ingress
       traefik.http.routers.skai-api.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && (Path(`/api`) || PathPrefix(`/api/`))'
@@ -17,6 +19,8 @@ services:
     build: !reset null
     image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-dsh:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
     restart: unless-stopped
+    environment:
+      SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-0}"
     labels:
       com.centurylinklabs.watchtower.enable: "true"
       com.centurylinklabs.watchtower.scope: skai

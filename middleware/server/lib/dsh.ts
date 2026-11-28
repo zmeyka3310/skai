@@ -3,7 +3,7 @@ import { ofetch } from 'ofetch';
 import { elapsedMs, type Debug } from './debug';
 import type { Category } from './decision';
 import type { IngressMessage } from './messages';
-import { dshHistory, dshMessage, isProtobuf, protobufContentType } from './proto';
+import { dshHistory, dshMessage, ingressMessage, isProtobuf, protobufContentType } from './proto';
 
 interface SendMessage {
   message: IngressMessage;
@@ -92,4 +92,10 @@ export function relay(event: H3Event, response: Awaited<ReturnType<typeof reques
   setResponseHeader(event, 'content-type', protobufContentType);
   setResponseHeader(event, 'x-content-type-options', 'nosniff');
   return send(event, body);
+}
+
+export function replyText(response: Awaited<ReturnType<typeof sendMessage>>) {
+  if (!response.ok || !response._data || !isProtobuf(response.headers.get('content-type'))) return '';
+  try { return (ingressMessage.decode(Buffer.from(response._data)) as unknown as IngressMessage).text; }
+  catch { return ''; }
 }

@@ -204,56 +204,60 @@ try {
   const demoDshPort = await port()
   const demoDsh = `http://127.0.0.1:${demoDshPort}`
   const demoApi = `${demoOrigin}/admin/api`
-  const demoConfig = { SKAI_CONVERSATIONS_DIR: conversations, SKAI_DEMO_CHAT_ARCHIVE: '1' }
-  run('.output/server/index.mjs', { ...demoConfig, NITRO_PORT: new URL(demoOrigin).port, NITRO_HOST: '127.0.0.1',
-    NUXT_ADMIN_PASSWORD: password, NUXT_SECURE_COOKIE: '0', SKAI_ADMIN_TRAEFIK: '1' })
+  const demoDir = join(temp, 'demo-conversations')
+  const demoConfig = { SKAI_DEMO_CONVERSATIONS_DIR: demoDir, SKAI_DEMO_CHAT_ARCHIVE: '1' }
   run('../dsh-server/src/server.js', { ...demoConfig, PORT: String(demoDshPort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
     SKAI_VAR_DIR: join(temp, 'demo-private'), DSH_API_TOKEN: token })
-  await wait(`${demoApi}/health`)
   await wait(`${demoDsh}/v1/ops/outages`)
+  assert.equal((await transport('VOICE', 801n, 'Не сохранять', '', demoDsh)).status, 401)
+  assert.equal((await transport('SALES', 802n, 'Привет!', token, demoDsh)).status, 200)
+  assert.deepEqual(await readdir(demoDir), []) // middleware, not DSH, records widget chats
+  assert.equal((await transport('VOICE', 803n, 'Не работает интернет', token, demoDsh)).status, 200)
+  assert.equal((await transport('VOICE', 808n, 'TEST_EXIT', token, demoDsh)).status, 500)
+  assert.equal((await readdir(demoDir)).length, 2) // already persisted before admin starts
+  run('.output/server/index.mjs', { SKAI_DEMO_CONVERSATIONS_DIR: demoDir, SKAI_VIEW_DEMO_CONVERSATIONS: '1',
+    NITRO_PORT: new URL(demoOrigin).port, NITRO_HOST: '127.0.0.1', NUXT_ADMIN_PASSWORD: password, NUXT_SECURE_COOKIE: '0', SKAI_ADMIN_TRAEFIK: '1' })
+  await wait(`${demoApi}/health`)
   assert.equal((await fetch(`${demoApi}/conversations`)).status, 401)
   const demoLogin = await fetch(`${demoApi}/login`, { method: 'POST', headers: { origin: demoOrigin, 'content-type': 'application/json' }, body: JSON.stringify({ password }) })
   assert.equal(demoLogin.status, 200)
   assert.equal((await demoLogin.json()).conversations, true)
   const demoHeaders = { cookie: demoLogin.headers.get('set-cookie').split(';')[0] }
-  assert.deepEqual((await (await fetch(`${demoApi}/conversations`, { headers: demoHeaders })).json()).threads, [])
   assert.equal((await fetch(`${demoApi}/conversations/${chat.id}`, { headers: demoHeaders })).status, 404)
-  assert.equal((await transport('SALES', 801n, 'Не сохранять', '', demoDsh)).status, 401)
-  assert.equal((await transport('SALES', 802n, 'Привет!', token, demoDsh)).status, 200)
-  assert.equal((await transport('VOICE', 803n, 'Не работает интернет', token, demoDsh)).status, 200)
   const demoThreads = (await (await fetch(`${demoApi}/conversations`, { headers: demoHeaders })).json()).threads
-  assert.deepEqual(demoThreads.map(thread => thread.channel).sort(), ['chat', 'voice'])
+  assert.deepEqual(demoThreads.map(thread => thread.channel), ['voice', 'voice'])
   const staffLogin = await login(origin)
   const staffHeaders = { cookie: staffLogin.headers.get('set-cookie').split(';')[0] }
-  for (const [channel, text] of [['chat', 'Привет!'], ['voice', 'Не работает интернет']]) {
-    const { id } = demoThreads.find(thread => thread.channel === channel)
+  const turns = []
+  for (const { id } of demoThreads) {
     assert.equal((await fetch(`${demoApi}/conversations/${id}`)).status, 401)
-    assert.equal((await (await fetch(`${demoApi}/conversations/${id}`, { headers: demoHeaders })).json()).turns[0].user, text)
+    turns.push((await (await fetch(`${demoApi}/conversations/${id}`, { headers: demoHeaders })).json()).turns[0])
     assert.equal((await fetch(`${api}/conversations/${id}`, { headers: staffHeaders })).status, 404)
   }
-  assert.deepEqual((await readdir(conversations)).filter(entry => entry !== 'demo').sort(), archivedBefore)
+  assert.deepEqual(turns.map(turn => turn.user).sort(), ['TEST_EXIT', 'Не работает интернет'])
+  assert.equal(turns.find(turn => turn.user === 'TEST_EXIT').reply, '')
+  assert.deepEqual((await readdir(conversations)).sort(), archivedBefore)
   const noTokenPort = await port()
   const noTokenDsh = `http://127.0.0.1:${noTokenPort}`
-  const demoDir = join(conversations, 'demo')
   const beforeNoToken = (await readdir(demoDir)).sort()
   run('../dsh-server/src/server.js', { ...demoConfig, PORT: String(noTokenPort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
-    SKAI_VAR_DIR: join(temp, 'demo-no-token-private'), SKAI_ARCHIVE_CONVERSATIONS: '1' })
+    SKAI_CONVERSATIONS_DIR: conversations, SKAI_VAR_DIR: join(temp, 'demo-no-token-private'), SKAI_ARCHIVE_CONVERSATIONS: '1' })
   await wait(`${noTokenDsh}/v1/ops/outages`)
-  assert.equal((await transport('SALES', 804n, 'Привет!', '', noTokenDsh)).status, 200)
+  assert.equal((await transport('VOICE', 804n, 'Привет!', '', noTokenDsh)).status, 200)
   const demoFiles = (await readdir(demoDir)).sort()
   const noTokenFiles = demoFiles.filter(entry => !beforeNoToken.includes(entry))
   assert.equal(noTokenFiles.length, 1)
   const noTokenDetail = await fetch(`${demoApi}/conversations/${noTokenFiles[0].slice(0, -6)}`, { headers: demoHeaders })
   assert.equal(noTokenDetail.status, 200)
   assert.equal((await noTokenDetail.json()).turns[0].user, 'Привет!')
-  assert.deepEqual((await readdir(conversations)).filter(entry => entry !== 'demo').sort(), archivedBefore)
+  assert.deepEqual((await readdir(conversations)).sort(), archivedBefore)
   const dualPort = await port()
   const dualDsh = `http://127.0.0.1:${dualPort}`
   run('../dsh-server/src/server.js', { ...demoConfig, PORT: String(dualPort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
-    SKAI_VAR_DIR: join(temp, 'dual-private'), DSH_API_TOKEN: token, SKAI_ARCHIVE_CONVERSATIONS: '1' })
+    SKAI_CONVERSATIONS_DIR: conversations, SKAI_VAR_DIR: join(temp, 'dual-private'), DSH_API_TOKEN: token, SKAI_ARCHIVE_CONVERSATIONS: '1' })
   await wait(`${dualDsh}/v1/ops/outages`)
-  assert.equal((await transport('SALES', 805n, 'Здравствуйте!', token, dualDsh)).status, 200)
-  const newStaffFiles = (await readdir(conversations)).filter(entry => entry !== 'demo' && !archivedBefore.includes(entry))
+  assert.equal((await transport('VOICE', 805n, 'Здравствуйте!', token, dualDsh)).status, 200)
+  const newStaffFiles = (await readdir(conversations)).filter(entry => !archivedBefore.includes(entry))
   assert.equal(newStaffFiles.length, 1)
   assert.deepEqual((await readdir(demoDir)).filter(entry => !demoFiles.includes(entry)), newStaffFiles)
   const dualDemoThreads = (await (await fetch(`${demoApi}/conversations`, { headers: demoHeaders })).json()).threads
@@ -263,7 +267,7 @@ try {
     await pageView.getByLabel('Пароль', { exact: true }).fill(password)
     await pageView.getByRole('button', { name: 'Войти' }).click()
     await pageView.getByRole('button', { name: 'Диалоги', exact: true }).click()
-    await pageView.getByRole('button', { name: /^Чат · / }).first().click()
+    await pageView.getByRole('button', { name: / · / }).first().click()
     await pageView.getByText('Здравствуйте!', { exact: true }).waitFor()
   }
   console.log('Admin smoke passed: login, isolated demo and staff transcripts, dialogue outcomes, network signals, and logout.')

@@ -1,5 +1,7 @@
 # Local verification
 
+Capture/view separation revision: middleware build, typecheck and HTTP test passed offline. Its fixture verifies replies, blocked submissions, classifier errors, DSH history errors, DSH send timeout and capture off, with no admin server running. Admin build, seven unit tests and Chrome smoke passed; native voice success and failure were recorded before admin started. Compose config checks passed for base default on, production default off, explicit overrides and an independent demo view with a read-only mount; production preflight passed with synthetic env files. Verified that the cached Bun and Node runtime users both use UID/GID 1000. No production deployment was performed.
+
 Default-on revision: Chrome/Playwright, admin smoke and all 7 unit tests passed. Real Compose and `deploy/update.sh --check` with isolated synthetic fixtures passed with the archive flag, staff CIDRs and DSH token absent; `SKAI_DEMO_CHAT_ARCHIVE=0` disabled both demo services' archive flags and restored staff CIDR validation. Staff capture still required a token. Shell syntax and diff checks passed. No deployment was performed.
 
 Initial opt-in revision:

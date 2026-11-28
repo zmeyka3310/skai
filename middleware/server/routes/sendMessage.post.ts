@@ -2,7 +2,8 @@ import { createError, setResponseHeader } from 'h3';
 import { requireSession } from '../lib/auth';
 import { debugRoute } from '../lib/debug';
 import { decide, options, question, type Category } from '../lib/decision';
-import { decodeHistory, getHistory, relay, sendMessage } from '../lib/dsh';
+import { archiveChat } from '../lib/conversations';
+import { decodeHistory, getHistory, relay, replyText, sendMessage } from '../lib/dsh';
 import { buildState, isBareGreeting, isMetaQuestion, readClientMessage } from '../lib/messages';
 
 export default debugRoute('POST /sendMessage', async (event, debug) => {
@@ -11,6 +12,19 @@ export default debugRoute('POST /sendMessage', async (event, debug) => {
   debug('session.accepted');
   const message = await readClientMessage(event);
   debug('message.decoded');
+  const at = new Date().toISOString();
+  let reply = '';
+  let response;
+  try {
+    response = await forward(uid, message, debug);
+    if (process.env.SKAI_DEMO_CHAT_ARCHIVE === '1') reply = replyText(response);
+  } finally {
+    await archiveChat(uid, message.text, reply, at);
+  }
+  return relay(event, response);
+});
+
+async function forward(uid: string, message: Awaited<ReturnType<typeof readClientMessage>>, debug: Parameters<typeof getHistory>[1]) {
   const state = buildState(decodeHistory(await getHistory(uid, debug)), message);
   // A bare greeting costs nothing to classify: skip the decision model and let Dsh greet.
   // A question about the dialogue itself ("what did I say before?") is not off-topic: hand it
@@ -28,5 +42,5 @@ export default debugRoute('POST /sendMessage', async (event, debug) => {
   if (category === 'ABUSE') {
     throw createError({ statusCode: 422, statusMessage: 'Message is off-topic for internet provider support' });
   }
-  return relay(event, await sendMessage({ message, category, uid }, debug));
-});
+  return sendMessage({ message, category, uid }, debug);
+}

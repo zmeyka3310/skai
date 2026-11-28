@@ -11,8 +11,11 @@ services:
       NITRO_HOST: 0.0.0.0
       NITRO_PORT: "3000"
       MIDDLEWARE_SESSION_DIR: /var/lib/skai/sessions
+      SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-1}"
+      SKAI_DEMO_CONVERSATIONS_DIR: /var/lib/skai/demo-conversations
     volumes:
       - middleware-sessions:/var/lib/skai/sessions
+      - demo-conversations:/var/lib/skai/demo-conversations
     networks:
       - backend
       - ingress
@@ -41,10 +44,12 @@ services:
       SKAI_OUTAGES_DIR: /app/state
       SKAI_CONVERSATIONS_DIR: /app/conversations
       SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-1}"
+      SKAI_DEMO_CONVERSATIONS_DIR: /app/demo-conversations
     volumes:
       - dsh-analytics:/app/analytics
       - dsh-state:/app/state
       - dsh-conversations:/app/conversations
+      - demo-conversations:/app/demo-conversations
     networks:
       - backend
     labels:
@@ -61,12 +66,13 @@ services:
     environment:
       NUXT_ANALYTICS_DIR: /data/analytics
       SKAI_CONVERSATIONS_DIR: /data/conversations
-      SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-1}"
+      SKAI_DEMO_CONVERSATIONS_DIR: /data/demo-conversations
       NUXT_SECURE_COOKIE: "1"
       SKAI_ADMIN_TRAEFIK: "1"
     volumes:
       - dsh-analytics:/data/analytics:ro
       - dsh-conversations:/data/conversations:ro
+      - demo-conversations:/data/demo-conversations:ro
     networks: [ingress]
     read_only: true
     cap_drop: [ALL]
@@ -98,3 +104,4 @@ volumes:
   dsh-analytics:
   dsh-state:
   dsh-conversations:
+  demo-conversations:

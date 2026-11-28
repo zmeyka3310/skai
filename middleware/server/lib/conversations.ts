@@ -1,0 +1,24 @@
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { mkdir, open } from 'node:fs/promises';
+import { join } from 'node:path';
+
+let lastError = 0;
+export async function archiveChat(uid: string, user: string, reply: string, at: string) {
+  const dir = process.env.SKAI_DEMO_CONVERSATIONS_DIR;
+  if (process.env.SKAI_DEMO_CHAT_ARCHIVE !== '1' || !dir) return;
+  try {
+    const id = createHash('sha256').update(`chat:${uid}`).digest('hex');
+    const max = 16_384;
+    const row = { at, user: user.slice(0, max), reply: reply.slice(0, max), truncated: user.length > max || reply.length > max };
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    const file = await open(join(dir, `chat-${id}.jsonl`), constants.O_CREAT | constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+    try { if ((await file.stat()).isFile()) await file.writeFile(`${JSON.stringify(row)}\n`); }
+    finally { await file.close(); }
+  } catch {
+    if (Date.now() - lastError > 60_000) {
+      lastError = Date.now();
+      process.stderr.write('conversation archive write failed\n');
+    }
+  }
+}

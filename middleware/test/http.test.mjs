@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -123,7 +123,9 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
     }
     assert.fail(`Middleware did not start: ${diagnostics}`);
   }
-  await start();
+  const archive = join(dir, 'archive');
+  const capture = { SKAI_DEMO_CHAT_ARCHIVE: '1', SKAI_DEMO_CONVERSATIONS_DIR: archive };
+  await start(capture);
   const request = (route, init) => fetch(`${base}/${route}`, init);
 
   await assertEmpty(await request('history'), 401);
@@ -153,7 +155,7 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
   assert.equal(calls.history[0].authorization, 'Bearer dsh-test');
 
   await stop();
-  await start();
+  await start(capture);
   assert.equal((await request('history', { headers })).status, 200);
   assert.equal(calls.history.at(-1).url, `/history?uid=${uid}`);
   assert.equal(calls.history.at(-1).cookie, undefined);
@@ -236,6 +238,15 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
     release();
   }
 
+  const files = await readdir(archive);
+  assert.equal(files.length, 1);
+  const rows = (await readFile(join(archive, files[0]), 'utf8')).trimEnd().split('\n').map(JSON.parse);
+  assert.equal(rows.length, 6, 'valid submissions are archived once, including rejected and timed-out turns');
+  assert.deepEqual(rows.map(({ user, reply }) => [user, reply]), [
+    ['No lights', 'Check the cable'], ...Array.from({ length: 5 }, () => ['No lights', '']),
+  ]);
+  assert.ok(rows.every(row => Object.keys(row).sort().join(',') === 'at,reply,truncated,user'));
+
   await stop();
   const logs = debugLines();
   const classified = logs.find((entry) => entry.event === 'message.classified' && entry.category === 'TECH_SUPPORT');
@@ -257,6 +268,8 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
 
   await start({ MIDDLEWARE_DEBUG: 'false' });
   await assertEmpty(await request('whoami'), 204);
+  assert.equal((await send(message)).status, 204);
+  assert.equal((await readFile(join(archive, files[0]), 'utf8')).trimEnd().split('\n').length, rows.length);
   await stop();
   assert.deepEqual(debugLines(), []);
 });

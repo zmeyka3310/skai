@@ -1,6 +1,5 @@
 import type { H3Event } from 'h3'
 import { isIP } from 'node:net'
-import { join } from 'node:path'
 import { cookieName, sessions } from './sessions.mjs'
 import { staffNetworks } from './staff-network.mjs'
 
@@ -26,9 +25,9 @@ export function requireSameOrigin(event: H3Event) {
 export function adminSecureCookie() { return process.env.NUXT_SECURE_COOKIE !== '0' }
 export function adminPassword() { return process.env.NUXT_ADMIN_PASSWORD ?? '' }
 function conversationArchiveDir(event: H3Event) {
+  if (process.env.SKAI_VIEW_DEMO_CONVERSATIONS === '1') return process.env.SKAI_DEMO_CONVERSATIONS_DIR || undefined
   const dir = process.env.SKAI_CONVERSATIONS_DIR
   if (!dir) return
-  if (process.env.SKAI_DEMO_CHAT_ARCHIVE === '1') return join(dir, 'demo')
   if (process.env.SKAI_VIEW_CONVERSATIONS === '1' && staffAllowed?.(adminClient(event, true))) return dir
 }
 
