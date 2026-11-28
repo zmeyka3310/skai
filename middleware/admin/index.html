@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skai local admin</title>
+<style>
+  body { font: 16px system-ui, sans-serif; margin: 1.5rem; color-scheme: light dark; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); gap: 1.5rem; }
+  textarea, iframe { width: 100%; box-sizing: border-box; }
+  iframe { height: 72vh; border: 1px solid gray; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  button { margin: .25rem .25rem .25rem 0; }
+  .flow { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+  .flow li { padding: .3rem .6rem; border: 1px solid GrayText; border-radius: .5rem; }
+  .flow li[data-active] { background: Highlight; color: HighlightText; }
+  .muted { color: GrayText; font-size: .9rem; }
+  #transcript { display: grid; gap: .6rem; max-height: 24rem; overflow-y: auto; padding: .5rem; }
+  .bubble { justify-self: start; max-width: 85%; min-width: 0; padding: .5rem .75rem; border: 1px solid GrayText; border-radius: .7rem; overflow-wrap: anywhere; }
+  .bubble[data-client] { justify-self: end; background: SelectedItem; color: SelectedItemText; }
+  .bubble strong { font-size: .8rem; }
+  .bubble p { white-space: pre-wrap; margin: .2rem 0 0; }
+</style>
+<h1>Skai local admin</h1>
+<p>Live target: <code>skai.hudalla.dev</code>. Use synthetic messages.</p>
+<main>
+  <section>
+    <h2>Protobuf API</h2>
+    <h3>Request path</h3>
+    <ol class="flow" id="flow" aria-label="Illustrative request path"></ol>
+    <p id="flow-note" class="muted">Choose an endpoint to see its usual route. The animation is illustrative, not live tracing.</p>
+    <button data-action="whoami">Who am I</button>
+    <button data-action="history">History</button>
+    <button data-action="reset">Reset session</button>
+    <form>
+      <label for="message">Test message</label>
+      <textarea id="message" rows="4" required></textarea>
+      <button>Send message</button>
+    </form>
+    <p id="status" role="status">Start with Who am I.</p>
+    <h3>Chat</h3>
+    <div id="transcript" aria-label="Chat history"><p class="muted">No messages loaded.</p></div>
+    <details><summary>Raw request and response</summary><pre id="response">No request yet.</pre></details>
+  </section>
+  <section>
+    <h2>Live logs</h2>
+    <iframe src="/dozzle/" title="Dozzle live logs"></iframe>
+  </section>
+</main>
+<script src="/ui.js" defer></script>
+</html>

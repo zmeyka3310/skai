@@ -67,3 +67,14 @@ Dsh history is ordered oldest-first. The classifier receives only the text and s
 Mount the middleware on the Client's origin. The `token` cookie is `HttpOnly`, `SameSite=Strict` and `Secure` by default; set `MIDDLEWARE_COOKIE_SECURE=false` only for local HTTP development. Keep Dsh private or authenticate the middleware using `DSH_API_TOKEN`. Use persistent storage for `MIDDLEWARE_SESSION_DIR` if tokens must survive redeploys. Tokens represent anonymous sessions; apply rate limits at the ingress before public deployment.
 
 The classifier uses the [OpenRouter Decisions API](https://openrouter.ai/docs/guides/features/decisions) and defaults to `perplexity/pplx-decider-flash-v1.3:free`. `OPENROUTER_DECISIONS_URL` can point to a trusted compatible endpoint for testing. The resulting on-wire assumptions are documented in [AGENTS.md](AGENTS.md).
+## Local admin console
+
+From `middleware/`, run `npm ci` if dependencies aren’t installed yet. Put the VPS’s `DOZZLE_TOKEN` in `admin/.env` (git-ignored), then run:
+
+```sh
+node admin/server.mjs
+```
+
+Open `http://127.0.0.1:3030`. If the port is busy, set `ADMIN_PORT` to another port. The console uses the live API at `https://skai.hudalla.dev`: start a session with **Who am I**, then fetch history or send a text message. It displays a chat transcript, status and latency, and an illustrative request path. Expand **Raw request and response** to inspect the decoded Protobuf. Actions affect the live service, so use synthetic messages. **Reset session** clears the cookie held by the local server; it doesn’t delete upstream history.
+
+The Dozzle panel loads and streams logs through the local server, which reads `admin/.env` at startup and attaches the token only to the live `/dozzle/` path. Restart the server after changing the token. Without a token, the API tester still works. This tool is not part of the production image. It shows the public API request and response and the available service logs, not a separate capture of middleware-to-Dsh traffic.
