@@ -2,7 +2,7 @@
   color-scheme: dark;
   --fg: #f4f4f5;
   --fg-2: #d0d0d2;
-  --fg-3: rgb(244 244 245 / 0.68);
+  --fg-3: #d0d0d2;
   --line: rgb(255 255 255 / 0.1);
   --surface: rgb(255 255 255 / 0.06);
   --surface-hover: rgb(255 255 255 / 0.11);
@@ -26,7 +26,8 @@ body { margin: 0; }
   display: block;
   opacity: 0;
 }
-.gl #field { opacity: 1; }
+/* Keep peak highlights behind the copy subdued across the whole field. */
+.gl #field { opacity: .34; }
 html:not(.gl) body {
   background:
     radial-gradient(60% 55% at 18% 12%, rgb(220 226 235 / 0.28), transparent 70%),
@@ -38,25 +39,13 @@ main {
   position: relative;
   min-height: 100dvh;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: 1fr auto;
   padding: clamp(1.25rem, 3vw, 2rem) clamp(1.25rem, 4vw, 2.75rem);
 }
 
-.bar { display: flex; justify-content: space-between; align-items: center; font-size: 0.8125rem; }
-.brand { font-weight: 600; letter-spacing: -0.01em; font-size: 0.9375rem; }
-.meta { display: flex; gap: 0.875rem; align-items: center; color: var(--fg-2); }
-.tag { border: 1px solid var(--line); border-radius: 999px; padding: 0.25rem 0.625rem; }
-#clock { font-variant-numeric: tabular-nums; color: var(--fg); }
+#clock { position: absolute; inset-block-start: 1.25rem; inset-inline-end: 1.25rem; font-size: .8125rem; font-variant-numeric: tabular-nums; }
 
 .stage { align-self: center; justify-self: center; width: min(100%, 54rem); padding-block: 2rem; }
-/* Soft local scrims hold contrast even at peak speech, without enclosing the stage. */
-.stage, footer, .meta, .brand { position: relative; isolation: isolate; }
-.stage::before, footer::before, .meta::before, .brand::before {
-  content: ''; position: absolute; z-index: -1; pointer-events: none;
-  inset: -.75rem -1rem; border-radius: 1rem; background: rgb(0 0 0 / .76); filter: blur(.65rem);
-}
-.stage::before { inset: -2rem -4rem; filter: blur(2rem); }
-main { overflow: clip; }
 .line { display: flex; align-items: center; gap: 0.875rem; }
 #status {
   margin: 0;
@@ -85,7 +74,6 @@ main { overflow: clip; }
 .orb {
   border-radius: 50%;
   background: radial-gradient(circle at 32% 28%, #ffffff, #b9bcc2 38%, #4b4e55 78%, #2a2c30);
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 0 calc(0.5rem + var(--glow, 0) * 1.5rem) rgb(220 228 240 / calc(0.12 + var(--glow, 0) * 0.4));
   transform: scale(calc(0.86 + var(--glow, 0) * 0.22));
 }
 .bars { display: flex; align-items: center; justify-content: center; gap: 0.1875rem; opacity: 0; transform: scale(0.8); }
