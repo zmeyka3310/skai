@@ -1,0 +1,12 @@
+**
+!package.json
+!mode-plugin/
+!mode-plugin/index.js
+!mode-plugin/package.json
+!mode-plugin/cordis.patch.yml
+!scripts/
+!scripts/bootstrap.mjs
+!scripts/patch-dsh-openrouter.mjs
+!scripts/test-provider-usage.mjs
+!src/
+!src/*.js

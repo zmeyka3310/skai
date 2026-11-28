@@ -1,0 +1,4 @@
+# skai-mode bundle: insert one row; the profile patch sets mode + apiBase.
+- insert:
+    - id: skai-mode
+      name: skai-mode

@@ -7,7 +7,7 @@ services:
     env_file:
       - ./middleware/.env
     environment:
-      DSH_BASE_URL: http://dsh:4000
+      DSH_BASE_URL: http://dsh:8099
       NITRO_HOST: 0.0.0.0
       NITRO_PORT: "3000"
       MIDDLEWARE_SESSION_DIR: /var/lib/skai/sessions
@@ -29,9 +29,14 @@ services:
       traefik.http.services.skai-api.loadbalancer.server.port: "3000"
 
   dsh:
-    # The future Dockerfile must start Dsh on 0.0.0.0:4000.
     build:
-      context: ./dsh-session
+      context: ./dsh-server
+    env_file:
+      - path: ./dsh-server/.env
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8099"
     networks:
       - backend
     labels:

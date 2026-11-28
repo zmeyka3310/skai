@@ -104,13 +104,16 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
     }
   };
   t.after(stop);
-  async function start() {
+  let diagnostics = '';
+  const debugLines = () => diagnostics.split('\n').filter((line) => line.startsWith('{')).map(JSON.parse)
+    .filter((entry) => entry.service === 'middleware' && entry.level === 'debug');
+  async function start(env = {}) {
+    diagnostics = '';
     app = spawn('bun', [fileURLToPath(new URL('../.output/server/index.mjs', import.meta.url))], {
       cwd: dir,
-      env: { PATH: process.env.PATH },
+      env: { PATH: process.env.PATH, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let diagnostics = '';
     for (const stream of [app.stdout, app.stderr]) stream.on('data', (chunk) => { diagnostics += chunk; });
     for (let i = 0; i < 100 && app.exitCode === null; i++) {
       try {
@@ -187,7 +190,7 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
     const decision = calls.decisions[0];
     assert.equal(decision.authorization, 'Bearer router-test');
     assert.equal(decision.body.model, 'perplexity/pplx-decider-flash-v1.3:free');
-    assert.deepEqual(JSON.parse(decision.body.state), ['Client: Offline', 'Dsh: Any lights?', '(LAST) Client: No lights']);
+    assert.deepEqual(JSON.parse(decision.body.state), ['Client: old', 'Client: Offline', 'Dsh: Any lights?', '(LAST) Client: No lights']);
     const question = decision.body.questions.category;
     assert.equal(question.type, 'choice');
     assert.equal(question.instructions, 'Classify the last message in an internet provider support chat');
@@ -232,4 +235,28 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
   } finally {
     release();
   }
+
+  await stop();
+  const logs = debugLines();
+  const classified = logs.find((entry) => entry.event === 'message.classified' && entry.category === 'TECH_SUPPORT');
+  assert.ok(classified?.requestId);
+  assert.deepEqual(logs.filter((entry) => entry.requestId === classified.requestId).map((entry) => entry.event), [
+    'request.start', 'session.accepted', 'message.decoded', 'dsh.start', 'dsh.finish', 'decision.start',
+    'decision.finish', 'message.classified', 'dsh.start', 'dsh.finish', 'request.finish',
+  ]);
+  assert.ok(logs.some((entry) => entry.requestId === classified.requestId &&
+    entry.event === 'decision.finish' && entry.category === 'TECH_SUPPORT'));
+  assert.ok(logs.some((entry) => entry.event === 'decision.finish' && entry.category === 'ABUSE'));
+  assert.ok(logs.some((entry) => entry.event === 'session.issued'));
+  assert.ok(logs.some((entry) => entry.event === 'request.error' && entry.status === 422));
+  assert.ok(logs.some((entry) => entry.event === 'decision.error' && entry.reason === 'invalid_answer'));
+  assert.ok(logs.some((entry) => entry.event === 'dsh.error' && entry.timedOut));
+  for (const sensitive of [cookie.slice('token='.length), uid, 'dsh-test', 'router-test', message.text, 'Any lights?', upstream.url]) {
+    assert.ok(!diagnostics.includes(sensitive), 'logs must not contain sensitive request data');
+  }
+
+  await start({ MIDDLEWARE_DEBUG: 'false' });
+  await assertEmpty(await request('whoami'), 204);
+  await stop();
+  assert.deepEqual(debugLines(), []);
 });

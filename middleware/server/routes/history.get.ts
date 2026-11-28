@@ -1,9 +1,11 @@
-import { defineEventHandler, setResponseHeader } from 'h3';
+import { setResponseHeader } from 'h3';
 import { requireSession } from '../lib/auth';
+import { debugRoute } from '../lib/debug';
 import { getHistory, relay } from '../lib/dsh';
 
-export default defineEventHandler(async (event) => {
+export default debugRoute('GET /history', async (event, debug) => {
   setResponseHeader(event, 'cache-control', 'no-store');
   const { uid } = await requireSession(event);
-  return relay(event, await getHistory(uid));
+  debug('session.accepted');
+  return relay(event, await getHistory(uid, debug));
 });

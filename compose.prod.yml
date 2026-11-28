@@ -1,0 +1,93 @@
+# Apply after compose.yml with Docker Compose v2.
+name: skai
+
+services:
+  middleware:
+    build: !reset null
+    image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-middleware:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
+    restart: unless-stopped
+    labels:
+      traefik.docker.network: skai-ingress
+      traefik.http.routers.skai-api.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && (Path(`/api`) || PathPrefix(`/api/`))'
+      traefik.http.routers.skai-api.entrypoints: websecure
+      traefik.http.routers.skai-api.tls.certresolver: letsencrypt
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: skai
+  dsh:
+    build: !reset null
+    image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-dsh:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
+    restart: unless-stopped
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: skai
+  traefik:
+    image: docker.io/library/traefik:v3.8.0
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.letsencrypt.acme.email=${TRAEFIK_ACME_EMAIL:?Set TRAEFIK_ACME_EMAIL}
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - ingress
+      - logs
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - traefik-acme:/letsencrypt
+  dozzle:
+    image: docker.io/amir20/dozzle:v11.5.0
+    restart: unless-stopped
+    environment:
+      DOZZLE_BASE: /dozzle
+      DOZZLE_FILTER: label=com.docker.compose.project=skai
+      DOZZLE_ENABLE_ACTIONS: "false"
+      DOZZLE_ENABLE_SHELL: "false"
+    networks:
+      - logs
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: skai-logs
+      traefik.http.routers.skai-dozzle.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && (Path(`/dozzle`) || PathPrefix(`/dozzle/`)) && Header(`X-Dozzle-Token`, `${DOZZLE_TOKEN:?Set DOZZLE_TOKEN in .env}`)'
+      traefik.http.routers.skai-dozzle.entrypoints: websecure
+      traefik.http.routers.skai-dozzle.tls: "true"
+      traefik.http.routers.skai-dozzle.tls.certresolver: letsencrypt
+      traefik.http.routers.skai-dozzle.service: skai-dozzle
+      traefik.http.routers.skai-dozzle.middlewares: skai-dozzle-strip-token
+      traefik.http.middlewares.skai-dozzle-strip-token.headers.customrequestheaders.X-Dozzle-Token: ""
+      traefik.http.services.skai-dozzle.loadbalancer.server.port: "8080"
+  watchtower:
+    profiles: [autoupdate]
+    image: docker.io/nickfedor/watchtower:1.24.2
+    restart: unless-stopped
+    command: [--label-enable, --scope, skai, --interval, "300"]
+    labels:
+      com.centurylinklabs.watchtower.scope: skai
+      com.centurylinklabs.watchtower.enable: "false"
+      traefik.enable: "false"
+    environment:
+      DOCKER_CONFIG: /config
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./deploy/.watchtower-docker:/config:ro
+
+networks:
+  ingress:
+    external: false
+    name: skai-ingress
+    driver: bridge
+  logs:
+    name: skai-logs
+    internal: true
+
+volumes:
+  traefik-acme:

@@ -37,7 +37,29 @@ export async function readClientMessage(event: H3Event): Promise<IngressMessage>
   return { text: message.text, client: true, ...(Object.hasOwn(message, 'media') ? { media: message.media } : {}) };
 }
 
+const greeting = /^\s*(привет\p{L}*|здравствуй(те)?|добр\p{L}+ (утр\p{L}*|день|дня|вечер\p{L}*)|хай|hello|hi)(?!\p{L})/iu;
+const greetingWords = 3;
+
+/** A greeting on its own ("привет", "доброго утречка!"), not a greeting followed by a request. */
+export const isBareGreeting = (text: string): boolean =>
+  greeting.test(text) && text.replace(/[^\p{L}\s]/gu, "").trim().split(/\s+/).filter(Boolean).length <= greetingWords;
+
+/** A question about the dialogue itself is not off-topic. */
+const meta = /(что|о ч[её]м).{0,30}(говорил|сказал|спрашивал|писал)|(ранее|выше|до этого|повтори)/iu;
+
+export const isMetaQuestion = (text: string): boolean => meta.test(text);
+
+/** A bare greeting never deserves an off-topic rejection. */
+export const isGreeting = (text: string): boolean => greeting.test(text);
+
+const historyWindow = (() => {
+  const value = Number(process.env.MIDDLEWARE_HISTORY_WINDOW ?? 10);
+  return Number.isInteger(value) && value >= 1 && value <= 50 ? value : 10;
+})();
+
 export function buildState(history: IngressMessage[], latest: IngressMessage): string[] {
-  const previous = history.slice(-2).map((message) => `${message.client ? 'Client' : 'Dsh'}: ${message.text}`);
+  const previous = history
+    .slice(-historyWindow)
+    .map((message) => `${message.client ? 'Client' : 'Dsh'}: ${message.text}`);
   return [...previous, `(LAST) Client: ${latest.text}`];
 }
