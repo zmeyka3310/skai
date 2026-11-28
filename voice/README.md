@@ -4,7 +4,7 @@ A local Russian-language call simulator, not telephony and not part of the produ
 
 ## Run a call
 
-A compact ink-blue shader sits beside the call status. Your microphone bends its outline and draws cyan strands through the interior; Skai’s actual playback twists the marbling in the other direction toward violet. Sound levels are measured locally. With reduced motion or no WebGL, the call screen uses a still emblem instead.
+A luminous orb of folded silk floats above the call status, threaded by fine orbital trails. Your microphone lifts the folds into turquoise crests; Skai’s playback draws violet and rose through them. Both follow actual audio levels measured locally. Reduced motion or unavailable WebGL leaves a still illustration and the same call controls.
 
 1. Set `OPENROUTER_API_KEY` in the **repository-root** `.env`. Prefer a dedicated OpenRouter key with a low spend limit. Compose gives only that secret to the voice container; do not copy the root env file into an image.
 2. From the repository root run `docker compose --env-file .env -f demo.compose.yml up --build`. If running from a git worktree without its own `.env`, pass the absolute path to the main checkout's root `.env` instead; no copy is needed.

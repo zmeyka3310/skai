@@ -1,4 +1,4 @@
-// Marbled voice emblem driven by local audio levels. Analysis stays in the
+// Iridescent silk driven by local audio levels. Analysis stays in the
 // browser: AnalyserNodes read the mic and the reply element, nothing is sent anywhere.
 
 const vertex = `
@@ -13,37 +13,82 @@ uniform float uTime;
 uniform vec2 uVoice;  // caller, agent
 uniform vec2 uTravel;
 
-// Twist coordinates around a broad moving pivot, fading to an undisturbed
-// field at its edges. These are color coordinates, not a lit surface.
-vec2 curl(vec2 p, vec2 pivot, float amount) {
-  vec2 d = p - pivot;
-  float angle = amount * exp(-2.2 * dot(d, d));
-  float c = cos(angle), s = sin(angle);
-  return pivot + vec2(c*d.x - s*d.y, s*d.x + c*d.y);
+mat2 rotate(float a) { float s = sin(a), c = cos(a); return mat2(c,s,-s,c); }
+
+// Accumulate premultiplied light so the back trails can pass behind the solid silk.
+void over(inout vec4 layer, vec3 ink, float coverage) {
+  layer = mix(layer, vec4(ink,1.), clamp(coverage,0.,1.));
 }
 
 void main() {
-  vec2 p = (2.*gl_FragCoord.xy-uRes)/min(uRes.x,uRes.y);
-  float t = .52*uTime;
-  float a = atan(p.y,p.x+.00001);
-  float edge = .79 + (.052+.038*uVoice.x)*sin(3.*a+t+.5*sin(uTravel.x))
-                   + (.036+.033*uVoice.y)*cos(2.*a-.67*t+sin(uTravel.y)) + .018*sin(5.*a+.36*t);
-  float mask = 1.-smoothstep(edge-2./uRes.y,edge+2./uRes.y,length(p));
-  if (mask <= 0.) { gl_FragColor = vec4(0.); return; }
+  vec2 p = (2.*gl_FragCoord.xy-uRes)/uRes.y;
+  float px = 2./uRes.y, t = .48*uTime;
+  float lift = uVoice.x, twist = uVoice.y;
+  vec4 light = vec4(0.);
+  vec3 mint = vec3(.50,.97,.91), iris = vec3(.60,.48,.96), rose = vec3(1.,.68,.77);
 
-  // Two offset dye folds: broad pools separated by tight, nested threads.
-  vec2 q = curl(p, vec2(-.30,.14), 1.8+.45*sin(.62*t+uTravel.x)+1.45*uVoice.x);
-  q = curl(q, vec2(.32,-.22), -1.95+.42*cos(.71*t+uTravel.y)-1.62*uVoice.y);
-  float dye = q.y+.52*q.x + .23*sin(4.3*q.x-.28*t) + .12*cos(5.*q.y+.43*t);
-  dye += .028*sin(13.*q.x+4.*sin(3.*q.y)+.65*t);
-  float layer = .5+.5*sin(11.*dye+.85*cos(3.*q.x));
-  vec3 color = mix(vec3(.065,.12,.24),vec3(.19,.44,.71),smoothstep(.06,.95,layer));
-  vec3 accent = mix(vec3(.35,.77,.79),vec3(.57,.53,.83),smoothstep(-.45,.55,q.x+.34*uVoice.y-.34*uVoice.x));
-  color = mix(color,accent,.76*smoothstep(.40,.75,layer)*(1.-smoothstep(.83,.99,layer)));
-  float vein = sin(43.*dye + 1.7*sin(4.*q.x));
-  color = mix(color,vec3(.82,.91,.94),.75*smoothstep(.90,.995,vein)*smoothstep(.20,.66,layer));
-  color *= .84+.16*smoothstep(-.7,.7,p.y-p.x);
-  gl_FragColor = vec4(color,mask);
+  // A shallow, tilted train of elliptical filaments. Evaluate distance in screen
+  // space so its line weight holds at both the tips and the front crossing.
+  vec2 q = rotate(-.32-.045*sin(t*.4))*p;
+  float b = .28 + .028*sin(t*.6) + .035*twist;
+  vec2 ellipse = vec2(q.x,q.y/b);
+  float r = length(ellipse), a = atan(ellipse.y,ellipse.x+.00001);
+  float slope = length(vec2(q.x,q.y/(b*b)))/max(.001,r);
+  vec4 trails = vec4(0.);
+  for (int i=0; i<5; i++) {
+    float k = float(i), radius = .90+.046*k+.012*sin(2.*a+t+.9*k);
+    float dist = abs(r-radius)/max(1.,slope);
+    float glint = pow(.5+.5*cos(a-t*.8-k*.28),12.);
+    float thread = 1.-smoothstep(.0008,.0008+px,dist);
+    float haze = .23*glint*exp(-dist*80.);
+    vec3 hue = mix(mint,rose,.5+.5*sin(a+k*.62));
+    over(trails, mix(hue,vec3(1.),glint*.72), thread*(.28+.50*glint)+haze);
+  }
+  // Orbiting motes flare at the edge of their paths. They use the same ellipse
+  // as the filaments, including its front/back occlusion against the silk.
+  for (int i=0; i<3; i++) {
+    float k = float(i), orbit = t*(.72+.13*k)+2.7*k+.24*sin(uTravel.y);
+    float path = .90+.092*k+.012*sin(2.*orbit+t+1.8*k);
+    vec2 delta = q - path*vec2(cos(orbit),b*sin(orbit));
+    float dist = length(delta);
+    float core = 1.-smoothstep(.003,.003+px,dist);
+    float ray = exp(-abs(delta.y)*540.-abs(delta.x)*57.) + exp(-abs(delta.x)*670.-abs(delta.y)*95.);
+    over(trails,mix(mint,rose,k*.5),core+.48*ray+.25*exp(-46.*dist));
+  }
+  float halo = exp(-8.*abs(length(p)-.65))*(.08+.07*lift+.07*twist);
+  over(light,mix(iris,mint,smoothstep(-.7,.7,-p.x)),halo);
+  if (q.y >= 0.) light = trails + light*(1.-trails.a);
+
+  float angle = atan(p.y,p.x+.00001);
+  float radius = .668 + (.013+.035*lift)*sin(3.*angle+t+.32*sin(uTravel.x))
+                      + (.009+.021*twist)*cos(5.*angle-.68*t);
+  float d = length(p)/radius;
+  float edge = 1.-smoothstep(1.-px/radius,1.+px/radius,d);
+  if (edge > 0.) {
+    vec3 n = vec3(p/radius, sqrt(max(0.,1.-d*d)));
+    vec3 s = n;
+    s.xz = rotate(.42*sin(t*.46)+.23*sin(uTravel.x))*s.xz;
+    s.xy = rotate(-.68+.20*s.z+.16*cos(uTravel.y))*s.xy;
+    // Sweep a continuous fabric coordinate over the hemisphere: wide folds
+    // carry specular crests, with a finer parallel weave visible between them.
+    float fold = 2.85*s.y + 1.20*sin(2.65*s.x+.87*s.z+.48*sin(t*.65))
+               + (.52+.18*lift)*sin(3.6*s.z-1.7*s.y+.40*sin(t+uTravel.x))
+               + (.23+.17*twist)*cos(3.45*s.x+2.4*s.y-.62*sin(uTravel.y));
+    float arch = .5+.5*cos(4.8*fold);
+    float satin = smoothstep(.16,.88,arch);
+    vec3 dye = mix(iris,mint,smoothstep(-.46,.64,-s.x+.35*s.z+.52*lift));
+    dye = mix(dye,rose,smoothstep(.02,.95,s.x-.42*s.y+.19*cos(t*.4)+.68*twist));
+    float diffuse = .62+.38*max(0.,dot(n,normalize(vec3(-.55,.65,.9))));
+    vec3 silk = mix(vec3(.10,.075,.24),dye,.14+.78*satin)*diffuse;
+    silk += .22*dye*pow(arch,9.);
+    float yarn = .5+.5*cos(95.*fold);
+    silk += .055*yarn*smoothstep(.18,.80,n.z);
+    float rim = pow(1.-n.z,2.8);
+    silk = mix(silk, mix(rose,mint,.5+.5*sin(angle)),.76*rim);
+    over(light,silk,edge);
+  }
+  if (q.y < 0.) light = trails + light*(1.-trails.a);
+  gl_FragColor = vec4(light.rgb/max(light.a,.00001),light.a);
 }
 `;
 
@@ -103,7 +148,7 @@ export function visual(canvas) {
     const sample = (channel) => channel ? meter(channel.node, channel.buffer) : 0;
     const caller = sample(mic) * (state === 'recording' ? 1 : .55);
     const reply = state === 'speaking' ? sample(out) : 0;
-    const scale = Math.min(window.devicePixelRatio || 1, 2, 512 / Math.max(1, canvas.clientWidth, canvas.clientHeight));
+    const scale = Math.min(window.devicePixelRatio || 1, 2, 840 / Math.max(1, canvas.clientWidth, canvas.clientHeight));
     const w = Math.max(1, Math.round(canvas.clientWidth * scale));
     const h = Math.max(1, Math.round(canvas.clientHeight * scale));
     if (canvas.width !== w || canvas.height !== h) {
