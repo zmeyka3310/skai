@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import test from 'node:test';
 import { demoServer } from '../demo/server.mjs';
 import { voiceServer } from '../service.mjs';
@@ -17,6 +17,22 @@ const string = (text) => {
   return Buffer.concat([Buffer.from(len < 128 ? [10, len] : [10, (len & 127) | 128, len >>> 7]), Buffer.from(text)]);
 };
 const mp3 = Uint8Array.of(0xff, 0xfb, 0x90, 0x64);
+const voiceToken = 'a'.repeat(64);
+
+// Speak HTTP like the local TLS-terminating proxy: fetch may rewrite Host or Sec-Fetch-*.
+function proxied(url, { method, headers, body }) {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(url, { method, headers: { ...headers, ...(body ? { 'Content-Length': body.length } : {}) } }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('error', reject);
+      res.on('end', () => resolve(new Response(chunks.length ? Buffer.concat(chunks) : null,
+        { status: res.statusCode, headers: res.headers })));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
 
 async function listen(t, server, port = 0) {
   server.listen(port, '127.0.0.1');
@@ -39,12 +55,12 @@ async function harness(t, options = {}) {
     if (behavior.stream) return behavior.stream(res);
     return res.end(mp3);
   }));
-  const voice = await listen(t, voiceServer({ key: 'offline-test-key', base: provider }));
+  const voice = await listen(t, voiceServer({ key: 'offline-test-key', token: voiceToken, base: provider }));
   let cookies = 0;
   const middleware = await listen(t, createServer(async (req, res) => {
     const body = await readRequest(req, 800_000);
     seen.middleware.push({ url: req.url, body, headers: req.headers });
-    if (req.url === '/api/whoami') return res.writeHead(204, {
+    if (req.url === (options.production ? '/whoami' : '/api/whoami')) return res.writeHead(204, {
       'Set-Cookie': ['irrelevant=value', `token=test_${++cookies}; Path=/; Secure; HttpOnly; SameSite=Strict`],
     }).end();
     if (behavior.beforeReply) await behavior.beforeReply();
@@ -59,10 +75,19 @@ async function harness(t, options = {}) {
   await once(reserved, 'listening');
   const port = reserved.address().port;
   await new Promise((resolve) => reserved.close(resolve));
-  const origin = `http://127.0.0.1:${port}`;
-  await listen(t, demoServer({ origin, middlewareUrl: `${middleware}/api`, voiceUrl: voice, ...options.limits }), port);
+  const local = `http://127.0.0.1:${port}`;
+  const origin = options.production ? 'https://skai.example.test' : local;
+  const basePath = options.production ? '/voice-demo' : '';
+  const demo = demoServer({ origin, basePath, voiceToken,
+    middlewareUrl: options.production ? 'http://middleware:3000' : `${middleware}/api`, voiceUrl: voice,
+    fetcher: (url, init) => fetch(url.replace(/^http:\/\/middleware:3000\//, `${middleware}/`), init),
+    ...options.limits,
+  });
+  await listen(t, demo, port);
   function request(path, { method = 'POST', headers = {}, ...rest } = {}) {
-    return fetch(`${origin}${path}`, { method, headers: { Origin: origin, ...headers }, ...rest });
+    return (options.production ? proxied : fetch)(`${local}${basePath}${path}`, {
+      method, headers: { Host: new URL(origin).host, ...(method === 'GET' ? {} : { Origin: origin }), ...headers }, ...rest,
+    });
   }
   const open = async () => {
     const response = await request('/api/call');
@@ -74,8 +99,42 @@ async function harness(t, options = {}) {
   };
   const turn = (id, body = audio) => request('/api/turn', { headers: { 'X-Call-Id': id, 'Content-Type': 'audio/wav' }, body });
   const speech = (id, replyId, options = {}) => request('/api/speech', { ...options, headers: { 'X-Call-Id': id, 'X-Reply-Id': replyId } });
-  return { request, open, turn, speech, behavior, seen };
+  return { request, open, turn, speech, behavior, seen, voice, local };
 }
+
+test('production paths: HTTPS Host/Origin, redirect and assets, scoped calls, bearer-gated raw API', async (t) => {
+  const { request, open, turn, speech, voice, local, seen } = await harness(t, { production: true });
+  const alias = await request('?from=smoke', { method: 'GET', redirect: 'manual', headers: { 'Sec-Fetch-Site': 'cross-site' } });
+  assert.equal(alias.status, 308);
+  assert.equal(alias.headers.get('location'), '/voice-demo/?from=smoke');
+  const page = await request('/', { method: 'GET', headers: { 'Sec-Fetch-Site': 'cross-site' } });
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /src="\.\/app\.mjs"/);
+  for (const file of ['style.css', 'app.mjs', 'capture.mjs', 'audio.mjs', 'detector.mjs', 'turns.mjs', 'visual.mjs']) {
+    assert.equal((await request(`/${file}`, { method: 'GET' })).status, 200);
+  }
+  assert.equal((await request('/wait.wav', { method: 'GET' })).status, 404);
+  assert.equal((await request('/', { method: 'GET', headers: { Host: 'wrong.example.test' } })).status, 403);
+  assert.equal((await request('/api/call', { headers: { Origin: 'https://other.example.test' } })).status, 403);
+  assert.equal((await request('/api/call', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+  assert.equal((await proxied(`${local}/api/call`, { method: 'POST', headers: { Host: 'skai.example.test' } })).status, 404);
+  assert.equal((await fetch(`${voice}/health`)).status, 204);
+  for (const path of ['speak', 'transcribe']) {
+    for (const headers of [{}, { Authorization: `Bearer ${'b'.repeat(64)}` }]) {
+      const denied = await fetch(`${voice}/${path}`, { method: 'POST', headers });
+      assert.equal(denied.status, 401);
+      assert.equal(denied.headers.get('www-authenticate'), 'Bearer');
+    }
+  }
+  assert.equal(seen.voice.length, 0);
+  const id = await open();
+  const result = await turn(id);
+  assert.equal(result.status, 200);
+  const { replyId } = await result.json();
+  assert.deepEqual(new Uint8Array(await (await speech(id, replyId)).arrayBuffer()), mp3);
+  assert.equal((await request('/api/call', { method: 'DELETE', headers: { 'X-Call-Id': id } })).status, 204);
+  assert.deepEqual(seen.middleware.map(({ url }) => url), ['/whoami', '/sendMessage']);
+});
 
 test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → Nadia audio, once', async (t) => {
   const greeting = 'Привет! Я - Скай. Попробую помочь, или позову человека, если у меня не получится.';

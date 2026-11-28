@@ -9,3 +9,4 @@
 !voice/demo/server.mjs
 !voice/demo/public/
 !voice/demo/public/**
+voice/demo/public/*.wav

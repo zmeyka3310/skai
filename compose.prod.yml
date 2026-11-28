@@ -50,6 +50,65 @@ services:
       traefik.http.routers.skai-admin.tls.certresolver: letsencrypt
       com.centurylinklabs.watchtower.enable: "true"
       com.centurylinklabs.watchtower.scope: skai
+  voice-demo:
+    image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-voice-demo:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
+    restart: unless-stopped
+    environment:
+      DEMO_HOST: 0.0.0.0
+      DEMO_ORIGIN: "https://${SKAI_DOMAIN:-skai.hudalla.dev}"
+      DEMO_BASE_PATH: /voice-demo
+      MIDDLEWARE_URL: http://middleware:3000
+      VOICE_URL: http://voice:8080
+      VOICE_API_TOKEN_FILE: /run/secrets/voice_api_token
+      VOICE_DEMO_TRACE: "0"
+    secrets: [voice_api_token]
+    depends_on:
+      middleware:
+        condition: service_started
+      voice:
+        condition: service_healthy
+    networks: [ingress, backend, voice-backend]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, node, -e, "require('node:http').get('http://127.0.0.1:3040/voice-demo/',{headers:{Host:new URL(process.env.DEMO_ORIGIN).host}},r=>{r.resume();if(r.statusCode!==200)process.exitCode=1}).on('error',()=>{process.exitCode=1})"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: skai-ingress
+      traefik.http.routers.skai-voice-demo.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && (Path(`/voice-demo`) || PathPrefix(`/voice-demo/`))'
+      traefik.http.routers.skai-voice-demo.entrypoints: websecure
+      traefik.http.routers.skai-voice-demo.tls: "true"
+      traefik.http.routers.skai-voice-demo.tls.certresolver: letsencrypt
+      traefik.http.services.skai-voice-demo.loadbalancer.server.port: "3040"
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: skai
+  voice:
+    image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-voice:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
+    restart: unless-stopped
+    environment:
+      OPENROUTER_API_KEY_FILE: /run/secrets/voice_openrouter_key
+      VOICE_API_TOKEN_FILE: /run/secrets/voice_api_token
+    secrets: [voice_openrouter_key, voice_api_token]
+    networks: [ingress, voice-backend]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: skai-ingress
+      traefik.http.routers.skai-voice-api.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && PathPrefix(`/voice-api/`)'
+      traefik.http.routers.skai-voice-api.entrypoints: websecure
+      traefik.http.routers.skai-voice-api.tls: "true"
+      traefik.http.routers.skai-voice-api.tls.certresolver: letsencrypt
+      traefik.http.routers.skai-voice-api.middlewares: skai-voice-api-strip
+      traefik.http.middlewares.skai-voice-api-strip.stripprefix.prefixes: /voice-api
+      traefik.http.services.skai-voice-api.loadbalancer.server.port: "8080"
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: skai
   traefik:
     image: docker.io/library/traefik:v3.8.0
     restart: unless-stopped
@@ -128,6 +187,14 @@ networks:
   logs:
     name: skai-logs
     internal: true
+  voice-backend:
+    internal: true
+
+secrets:
+  voice_openrouter_key:
+    file: ./var/voice/openrouter-key
+  voice_api_token:
+    file: ./var/voice/api-token
 
 volumes:
   traefik-acme:

@@ -32,11 +32,17 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: admin/package-lock.json
+          cache-dependency-path: |
+            admin/package-lock.json
+            voice/demo/package-lock.json
       - run: npm ci && npm test && npm run build && npm run test:smoke
         working-directory: admin
       - run: npm test
         working-directory: client
+      - name: Test voice demo and speech service
+        run: npm ci --prefix voice/demo && node --test voice/test/*.test.mjs
+      - name: Test production update ordering
+        run: bash deploy/update.test.sh
       - name: Smoke-test frontend image
         run: |
           docker build -t skai-frontend:smoke client
@@ -171,8 +177,53 @@ jobs:
           tags: ${{ env.SKAI_IMAGE_PREFIX }}-frontend:${{ github.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
+  publish-voice:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      voice-digest: ${{ steps.voice.outputs.digest }}
+      demo-digest: ${{ steps.demo.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set image prefix
+        run: printf 'SKAI_IMAGE_PREFIX=ghcr.io/%s\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Publish voice API
+        id: voice
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ./voice
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=skai-voice
+          cache-to: type=gha,scope=skai-voice,mode=max,ignore-error=true
+          push: true
+          tags: ${{ env.SKAI_IMAGE_PREFIX }}-voice:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+      - name: Publish voice demo
+        id: demo
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: voice/demo/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=skai-voice-demo
+          cache-to: type=gha,scope=skai-voice-demo,mode=max,ignore-error=true
+          push: true
+          tags: ${{ env.SKAI_IMAGE_PREFIX }}-voice-demo:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
   promote:
-    needs: [publish-middleware, publish-dsh, publish-admin, publish-frontend]
+    needs: [publish-middleware, publish-dsh, publish-admin, publish-frontend, publish-voice]
     runs-on: ubuntu-latest
     permissions:
       packages: write
@@ -181,6 +232,8 @@ jobs:
       DSH_DIGEST: ${{ needs.publish-dsh.outputs.digest }}
       ADMIN_DIGEST: ${{ needs.publish-admin.outputs.digest }}
       FRONTEND_DIGEST: ${{ needs.publish-frontend.outputs.digest }}
+      VOICE_DIGEST: ${{ needs.publish-voice.outputs.voice-digest }}
+      VOICE_DEMO_DIGEST: ${{ needs.publish-voice.outputs.demo-digest }}
     steps:
       - name: Set image prefix
         run: printf 'SKAI_IMAGE_PREFIX=ghcr.io/%s\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
@@ -192,10 +245,13 @@ jobs:
         run: |
           : "${MIDDLEWARE_DIGEST:?Missing middleware image digest}" "${DSH_DIGEST:?Missing Dsh image digest}"
           : "${ADMIN_DIGEST:?Missing admin image digest}" "${FRONTEND_DIGEST:?Missing frontend image digest}"
+          : "${VOICE_DIGEST:?Missing voice image digest}" "${VOICE_DEMO_DIGEST:?Missing voice demo image digest}"
           docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-middleware:latest" "${SKAI_IMAGE_PREFIX}-middleware@${MIDDLEWARE_DIGEST}"
           docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-dsh:latest" "${SKAI_IMAGE_PREFIX}-dsh@${DSH_DIGEST}"
           docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-admin:latest" "${SKAI_IMAGE_PREFIX}-admin@${ADMIN_DIGEST}"
           docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-frontend:latest" "${SKAI_IMAGE_PREFIX}-frontend@${FRONTEND_DIGEST}"
+          docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-voice:latest" "${SKAI_IMAGE_PREFIX}-voice@${VOICE_DIGEST}"
+          docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-voice-demo:latest" "${SKAI_IMAGE_PREFIX}-voice-demo@${VOICE_DEMO_DIGEST}"
       - name: Promote images to deploy
         if: vars.SKAI_PROMOTE_DEPLOY == 'true'
         run: |
@@ -203,3 +259,5 @@ jobs:
           docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-dsh:deploy" "${SKAI_IMAGE_PREFIX}-dsh@${DSH_DIGEST}"
           docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-admin:deploy" "${SKAI_IMAGE_PREFIX}-admin@${ADMIN_DIGEST}"
           docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-frontend:deploy" "${SKAI_IMAGE_PREFIX}-frontend@${FRONTEND_DIGEST}"
+          docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-voice:deploy" "${SKAI_IMAGE_PREFIX}-voice@${VOICE_DIGEST}"
+          docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-voice-demo:deploy" "${SKAI_IMAGE_PREFIX}-voice-demo@${VOICE_DEMO_DIGEST}"

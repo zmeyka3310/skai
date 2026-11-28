@@ -1,12 +1,15 @@
-// The wait cue is a local recording, independent of both the mic and reply analyser.
+// A short plucked note, synthesized locally and independent of both analysers.
 export function waitCue(ctx, signal) {
-  const sample = fetch('/wait.wav', { signal }).then(async (response) => {
-    if (response.ok) return ctx.decodeAudioData(await response.arrayBuffer());
-  }).catch(() => null);
-  let version = 0;
+  const sample = ctx.createBuffer(1, Math.floor(ctx.sampleRate * .55), ctx.sampleRate);
+  const data = sample.getChannelData(0);
+  for (let i = 0; i < data.length; i++) {
+    const t = i / ctx.sampleRate;
+    data[i] = Math.min(t / .008, 1) * (1 - i / data.length) * (
+      Math.sin(2 * Math.PI * 196 * t) * Math.exp(-8 * t) +
+      .28 * Math.sin(2 * Math.PI * 510 * t) * Math.exp(-24 * t));
+  }
   let active;
   function stop() {
-    version++; // Invalidate playback even if the sample is still decoding.
     if (!active) return;
     const { source, gain } = active;
     active = undefined;
@@ -19,20 +22,17 @@ export function waitCue(ctx, signal) {
   return {
     play() {
       stop();
-      const ticket = version;
-      void sample.then((buffer) => {
-        if (!buffer || signal.aborted || ticket !== version || ctx.state !== 'running') return;
-        const source = ctx.createBufferSource(), gain = ctx.createGain();
-        source.buffer = buffer;
-        gain.gain.value = .22;
-        source.connect(gain).connect(ctx.destination);
-        source.onended = () => {
-          source.disconnect(); gain.disconnect();
-          if (active?.source === source) active = undefined;
-        };
-        source.start(); // AudioBufferSourceNode is one-shot; loop defaults to false.
-        active = { source, gain };
-      }).catch(() => {}); // Optional feedback must not interrupt the call.
+      if (signal.aborted || ctx.state !== 'running') return;
+      const source = ctx.createBufferSource(), gain = ctx.createGain();
+      source.buffer = sample;
+      gain.gain.value = .06;
+      source.connect(gain).connect(ctx.destination);
+      source.onended = () => {
+        source.disconnect(); gain.disconnect();
+        if (active?.source === source) active = undefined;
+      };
+      source.start();
+      active = { source, gain };
     },
     stop,
   };

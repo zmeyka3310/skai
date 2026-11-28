@@ -2,6 +2,7 @@ import { playMp3, waitCue } from './audio.mjs';
 import { turns } from './turns.mjs';
 import { visual } from './visual.mjs';
 
+const demoUrl = (path) => new URL(path, import.meta.url);
 const $ = (id) => document.getElementById(id);
 const labels = {
   idle: 'Готов к звонку', connecting: 'Подключаемся…', listening: 'Скай слушает',
@@ -51,7 +52,7 @@ function cue(ctx) {
 }
 
 const goodbye = (id) => {
-  if (id) void fetch('/api/call', { method: 'DELETE', headers: { 'X-Call-Id': id }, keepalive: true }).catch(() => {});
+  if (id) void fetch(demoUrl('api/call'), { method: 'DELETE', headers: { 'X-Call-Id': id }, keepalive: true }).catch(() => {});
 };
 
 function hangup() {
@@ -115,7 +116,7 @@ async function start() {
         notice('Микрофон отключён. Подключите его и начните звонок заново.');
       }
     }));
-    await call.ctx.audioWorklet.addModule('/capture.mjs');
+    await call.ctx.audioWorklet.addModule(demoUrl('capture.mjs'));
     if (current !== call) return;
     const capture = call.capture = new AudioWorkletNode(call.ctx, 'skai-capture', { outputChannelCount: [1] });
     const muteOutput = call.ctx.createGain();
@@ -125,7 +126,7 @@ async function start() {
     // Media elements can be bound to only one AudioContext in their lifetime.
     call.audio = new Audio();
     scene.attach(call.ctx, source, call.audio);
-    const opened = await fetch('/api/call', { method: 'POST', signal: call.controller.signal });
+    const opened = await fetch(demoUrl('api/call'), { method: 'POST', signal: call.controller.signal });
     if (!opened.ok) throw httpError(opened.status);
     const { callId, expiresAt } = await opened.json();
     if (current !== call) return goodbye(callId);
@@ -143,7 +144,7 @@ async function start() {
       hangup();
       notice('Время звонка истекло. Начните новый звонок.');
     }, Math.max(0, expiresAt - Date.now()));
-    const api = (path, signal, headers, body) => fetch(path, {
+    const api = (path, signal, headers, body) => fetch(demoUrl(path), {
       method: 'POST', headers: { 'X-Call-Id': call.id, ...headers }, body,
       signal: AbortSignal.any([call.controller.signal, signal]),
     });
@@ -158,12 +159,12 @@ async function start() {
           if (Number.isFinite(interrupted.playedMs)) headers['X-Played-Ms'] = String(interrupted.playedMs);
           if (interrupted.durationMs > 0) headers['X-Duration-Ms'] = String(interrupted.durationMs);
         }
-        const response = await api('/api/turn', call.controller.signal, headers, audio);
+        const response = await api('api/turn', call.controller.signal, headers, audio);
         if (response.status !== 200) throw httpError(response.status);
         return (await response.json()).replyId;
       },
       play: async (replyId, signal, onPlaying) => {
-        const response = await api('/api/speech', signal, { 'X-Reply-Id': replyId });
+        const response = await api('api/speech', signal, { 'X-Reply-Id': replyId });
         if (!response.ok) throw httpError(response.status);
         await playMp3(call.audio, response, signal, onPlaying);
       },
