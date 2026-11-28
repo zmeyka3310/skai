@@ -110,7 +110,12 @@ select_profiles
 check_config
 echo 'Production configuration passed.'
 
+if ! "${compose[@]}" ${profiles[@]+"${profiles[@]}"} pull --policy always; then
+  echo 'Image pull failed; the running stack was not stopped. Check the release tag and registry access.' >&2
+  exit 1
+fi
+
 trap 'echo "Update failed after shutdown began. Check the error above and rerun the script to start the stack." >&2' ERR
 "${compose[@]}" --profile admin --profile autoupdate down
-"${compose[@]}" ${profiles[@]+"${profiles[@]}"} up -d --no-build --pull always --wait --wait-timeout 120
+"${compose[@]}" ${profiles[@]+"${profiles[@]}"} up -d --no-build --pull never --wait --wait-timeout 120
 echo 'Production stack started.'
