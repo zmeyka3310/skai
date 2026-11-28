@@ -34,3 +34,81 @@
 **Что нужно от SkyNet.** Актуальные данные о покрытии, тарифах и акциях по адресам, каталог оборудования, подтверждённые аварии со сроками восстановления и доступные окна выезда. Чтобы действия чата стали реальными, понадобится связь с системами заявок и записи мастеров, очередью поддержки и актуальными разделами личного кабинета. До старта нужно согласовать, какие данные разрешено собирать, кто видит переписки и как долго они хранятся.
 
 **Как оценить эффект.** Основная метрика — доля типовых обращений, в которых клиент подтвердил решение без оператора и не обратился повторно по той же проблеме в течение 48 часов. Дополнительно стоит отслеживать время до полезного ответа, ошибки в тарифах и сроках, а также долю консультаций по подключению, завершившихся заявкой. Номер заявки или визита сам по себе не означает, что клиенту помогли. Эффект на реальных обращениях пока не измерен.
+
+## Как повторить сценарий из видео
+
+### Зависимости
+
+| Что | Версия | Зачем |
+|---|---|---|
+| Node.js | 24+ | middleware (Nitro), DSH-сервис, админка, клиент |
+| bun | 1.x | запуск собранного middleware |
+| Python | 3.12+ | локальный decider (pplx-decider-flash-v1.3, ~9 ГБ весов) |
+| `DEEPSEEK_API_KEY` | ключ модели | ответы агента |
+| Docker + Compose v2 | опционально | альтернативный запуск стека |
+
+Секреты — только в env, не в git. Веса и Python-окружение в репозиторий не входят.
+
+### Установка и запуск
+
+```sh
+git clone git@github.com:zmeyka3310/skai.git && cd skai
+(cd middleware && npm ci && npm run build)
+(cd admin && npm ci && npx nuxi build)
+export BUN_INSTALL="$PWD/var/bun" && curl -fsSL https://bun.sh/install | bash
+
+python3 -m venv var/venv
+var/venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch
+var/venv/bin/pip install transformers safetensors pillow huggingface_hub
+HF_HOME="$PWD/var/hf" var/venv/bin/python -c 'from huggingface_hub import snapshot_download; snapshot_download("perplexity-ai/pplx-decider-flash-v1.3", local_dir="var/models/pplx-decider-flash-v1.3")'
+
+cp middleware/.env.example middleware/.env
+printf 'DEEPSEEK_API_KEY=%s\n' "$DEEPSEEK_API_KEY" > dsh-server/.env
+
+dsh-server/scripts/up.sh    # decider :8080, DSH-сервис :8099, middleware :3000
+dsh-server/scripts/gui.sh   # DSH Web GUI :3081
+```
+
+Адреса: консоль `http://127.0.0.1:8099/`, middleware `http://127.0.0.1:3000`, админка — `cd admin && npm run dev` или профиль `admin` в compose. Остановка — `dsh-server/scripts/down.sh`.
+
+Хостинговый классификатор вместо локального: `DECIDER_URL=https://openrouter.ai/api/alpha/decisions` + `OPENROUTER_API_KEY` в `dsh-server/.env`.
+
+### Сценарий (чат)
+
+1. `:8099`, режим **MIDDLEWARE**.
+2. «Хочу подключить интернет» → просит адрес и объясняет зачем.
+3. «Невский проспект 28, квартира 5» → статус дома, только доступные тарифы, цена после промо.
+4. «У меня TP-Link Archer C6U» → порты 1 Гбит, Wi-Fi 5, вердикт.
+5. «Да, тариф Дом» → заявка после подтверждения, номер пользователю не читается.
+6. «Интернет не работает, роутер мигает» → диагностика → выбор «сам или специалист» → окна и визит.
+7. «Позовите человека» → просит описать проблему → передача оператору (CRM).
+8. «Ютуб не работает» → сбой сервиса, не провайдер; при настаивании — «не помогу, передаю человеку».
+9. 📎 фото наклейки роутера доходит до агента.
+10. Админка → «A/B тесты»: score по вариантам и правка весов.
+
+### Сценарий (звонок)
+
+1. Приветствие — сразу после поднятия трубки (`POST /v1/voice/start`).
+2. Ответы короткие, женский род, без цифр и списков; адрес с причиной.
+3. Телефон диктуется один раз: повторяет и подтверждает.
+4. «Позовите человека» → просит описать проблему → «передаю человеку» и отбой.
+
+### Аварии и массовые обращения
+
+```sh
+curl -X POST http://127.0.0.1:8099/v1/ops/outages -H 'content-type: application/json' \
+  -d '{"street":"Невский проспект","house":"28","from":"2026-11-28T20:00:00+03:00","until":"2026-11-28T22:00:00+03:00"}'
+```
+
+Активная авария — первым сообщением, без траблшутинга. Звонки из разных квартир дома → `potential_outage` и уведомление SkyNet (`/v1/ops/potential-outages`).
+
+### Проверки
+
+```sh
+(cd middleware && npm test)
+(cd admin && npm test && npm run test:smoke)
+node --test voice/test/*.test.mjs
+bash deploy/update.test.sh
+```
+
+Docker-вариант: `docker compose up -d --build`; прод — `deploy/README.md` и `deploy/update.sh`.
