@@ -65,7 +65,7 @@ export class DshRuntime {
         ...(this.openRouterMessages ? { reasoningEffort: "off", maxTokens: 4096 } : {}),
         approvalRequests: false,
         capabilities: { userQuestions: false },
-      }, this.turnTimeoutMs).then(resolve, (error) => {
+      }, Math.max(this.turnTimeoutMs, 30_000)).then(resolve, (error) => {
         this.#reset(child, error);
         child.kill("SIGKILL");
         reject(error);
@@ -181,6 +181,7 @@ export class DshRuntime {
     const completed = new Promise((resolve, reject) => { waiter = { resolve, reject, onTool }; this.waiters.set(key, waiter); });
     const timer = setTimeout(() => {
       const error = new Error("dsh turn timed out");
+      error.timeout = true;
       this.#reset(child, error);
       child?.kill("SIGKILL");
     }, this.turnTimeoutMs);

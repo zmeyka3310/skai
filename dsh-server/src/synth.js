@@ -67,6 +67,9 @@ export async function loadCoverage(file) {
       for (const house of quarter.houses ?? []) {
         const houseKey = key(house.street, house.house);
         const previous = merged.get(houseKey);
+        // The few curated demo houses (Невский 28 и др.) win over generated coverage: the demo
+        // scenarios and the admin staged signal depend on their exact status.
+        if (previous && !previous.district) continue;
         if (previous && previous.district !== district.name) {
           const bucket = ambiguous.get(houseKey) ?? [];
           bucket.push(previous.district, district.name);

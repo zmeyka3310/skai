@@ -268,7 +268,13 @@ async function answer({ category, text, image, uid, state, channel = "chat" }) {
   if (channel === "voice") {
     // A call is one voice mode: no routing round, no canned replies, the agent answers.
     const startedAt = Date.now();
-    const turn = await askAgent({ key: uid, mode: "VOICE", text, image, history: byUid(uid).history });
+    let turn;
+    try {
+      turn = await askAgent({ key: uid, mode: "VOICE", text, image, history: byUid(uid).history });
+    } catch (error) {
+      if (!error.timeout) throw error;
+      turn = { text: "", finishReason: "timeout", error: error.message };
+    }
     await audit({ kind: "voice_agent", uid, finishReason: turn.finishReason, agentMs: Date.now() - startedAt }, turn.error ? "error" : !turn.text?.trim() ? "empty" : null);
     return { text: turn.text, kind: "agent", failed: failedReply(turn), mode: "VOICE", intent: null, deciderMs: 0, agentMs: Date.now() - startedAt };
   }
@@ -305,7 +311,15 @@ async function answer({ category, text, image, uid, state, channel = "chat" }) {
   }
 
   const agentStarted = Date.now();
-  const turn = await askAgent({ key: uid, mode, text, image, history: byUid(uid).history });
+  let turn;
+  try {
+    turn = await askAgent({ key: uid, mode, text, image, history: byUid(uid).history });
+  } catch (error) {
+    // A timed-out turn is a product outcome: answer with the fallback text and mark it failed.
+    // A dead runtime is not — that stays an HTTP failure so the caller can retry/route.
+    if (!error.timeout) throw error;
+    turn = { text: "", finishReason: "timeout", error: error.message };
+  }
   await audit({
     kind: "agent",
     uid,

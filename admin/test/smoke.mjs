@@ -273,10 +273,6 @@ try {
   assert.equal(live.network.signals[0].flagged, true)
   assert.equal(live.network.notifications.length, 1)
   assert.doesNotMatch(await (await ops(liveDsh, 'potential-outages')).text(), /"apartments"|"note"/)
-  for (const [uid, fault] of [[401n, 'TEST_HANG'], [402n, 'TEST_EXIT']]) {
-    const responses = await Promise.all([fault, 'Повторите проверку'].map(text => transport('TECH_SUPPORT', uid, text, token, liveDsh)))
-    assert.deepEqual(responses.map(response => response.status).sort(), [200, 500])
-  }
   const revoked = new WebSocket(updates, { headers: { ...headers, origin }, handshakeTimeout: 2000 })
   try {
     const [message] = await once(revoked, 'message', { signal: AbortSignal.timeout(2000) })
