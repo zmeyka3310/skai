@@ -16,4 +16,4 @@
 - The DSH SDK turn has a bounded deadline (`SKAI_DSH_TURN_TIMEOUT_MS`, 45 seconds by default). On a missed deadline the shared SDK child is recycled to prevent late completion events from contaminating a later turn. In-flight turns on that child fail; the next turn can start a fresh child.
 - Always show the Dialogues tab after login. Clearly distinguish an unavailable archive from an accessible archive that is empty. The two opt-ins, staff CIDRs and trusted proxy requirements stay unchanged; no migration or backfill. Retain the archive's personal-data notice. Use neutral charcoal and omit promotional copy, decorative status labels and repetitive captions.
 
-- Synthetic-only deployments may explicitly enable the isolated, password-only demo archive under [ADR-0017](adr/0017-demo-chat-archive.md). This does not grant access to the staff archive.
+- The synthetic-only hackathon Compose stack enables the isolated, password-only demo archive by default under [ADR-0017](adr/0017-demo-chat-archive.md). This does not grant access to the staff archive. Set `SKAI_DEMO_CHAT_ARCHIVE=0` for deployments with real subscribers.

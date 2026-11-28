@@ -49,8 +49,6 @@ if "admin" in services and len(services["admin"].get("environment", {}).get("NUX
     errors.append("Set NUXT_ADMIN_PASSWORD (at least 12 characters) in admin/.env.")
 admin = services.get("admin", {}).get("environment", {})
 demo_archive = dsh.get("SKAI_DEMO_CHAT_ARCHIVE") == "1"
-if demo_archive and "admin" not in services:
-    errors.append("Create admin/.env to enable the demo transcript dashboard.")
 if not demo_archive and admin.get("SKAI_VIEW_CONVERSATIONS") == "1":
     try:
         networks = (admin.get("SKAI_STAFF_NETWORKS") or "").split(",")
@@ -58,7 +56,7 @@ if not demo_archive and admin.get("SKAI_VIEW_CONVERSATIONS") == "1":
             raise ValueError()
     except ValueError:
         errors.append("Set explicit staff CIDRs in SKAI_STAFF_NETWORKS in admin/.env.")
-if (demo_archive or dsh.get("SKAI_ARCHIVE_CONVERSATIONS") == "1") and not (dsh.get("DSH_API_TOKEN") or "").strip():
+if dsh.get("SKAI_ARCHIVE_CONVERSATIONS") == "1" and not (dsh.get("DSH_API_TOKEN") or "").strip():
     errors.append("Transcript capture requires matching DSH_API_TOKEN values in middleware/.env and dsh-server/.env.")
 for source, key, env in [("middleware/.env", "OPENROUTER_API_KEY", middleware),
                          ("dsh-server/.env", "DEEPSEEK_API_KEY", dsh)]:

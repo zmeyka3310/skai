@@ -235,12 +235,18 @@ try {
   const noTokenPort = await port()
   const noTokenDsh = `http://127.0.0.1:${noTokenPort}`
   const demoDir = join(conversations, 'demo')
-  const demoFiles = (await readdir(demoDir)).sort()
+  const beforeNoToken = (await readdir(demoDir)).sort()
   run('../dsh-server/src/server.js', { ...demoConfig, PORT: String(noTokenPort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
-    SKAI_VAR_DIR: join(temp, 'demo-no-token-private') })
+    SKAI_VAR_DIR: join(temp, 'demo-no-token-private'), SKAI_ARCHIVE_CONVERSATIONS: '1' })
   await wait(`${noTokenDsh}/v1/ops/outages`)
   assert.equal((await transport('SALES', 804n, 'Привет!', '', noTokenDsh)).status, 200)
-  assert.deepEqual((await readdir(demoDir)).sort(), demoFiles)
+  const demoFiles = (await readdir(demoDir)).sort()
+  const noTokenFiles = demoFiles.filter(entry => !beforeNoToken.includes(entry))
+  assert.equal(noTokenFiles.length, 1)
+  const noTokenDetail = await fetch(`${demoApi}/conversations/${noTokenFiles[0].slice(0, -6)}`, { headers: demoHeaders })
+  assert.equal(noTokenDetail.status, 200)
+  assert.equal((await noTokenDetail.json()).turns[0].user, 'Привет!')
+  assert.deepEqual((await readdir(conversations)).filter(entry => entry !== 'demo').sort(), archivedBefore)
   const dualPort = await port()
   const dualDsh = `http://127.0.0.1:${dualPort}`
   run('../dsh-server/src/server.js', { ...demoConfig, PORT: String(dualPort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
