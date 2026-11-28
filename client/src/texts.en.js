@@ -31,7 +31,7 @@ export default {
     remove: 'Remove photo',
     invalid: 'Choose a readable photo (JPEG, PNG, WebP, HEIC or HEIF) up to 10 MB.',
     local: 'Demo only. The photo stays on this device. Use a test photo without personal details.',
-    consent: 'I agree to send this photo. It may be processed by an AI provider and kept in chat history. Cover serial numbers, addresses and other personal details before sending.',
+    consent: 'I agree to send this test photo for the showcase. An AI provider may process it, and it may stay in chat history. Do not include serial numbers, addresses or other personal details.',
     resend: 'Resend photo',
     duplicate: 'The first send may have succeeded. Resending can add a duplicate photo to the chat.',
     notConfirmed: 'Delivery not confirmed',

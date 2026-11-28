@@ -320,20 +320,21 @@ test('real Dsh HTTP flow: voice metrics, captioned photo delivery, history, and 
   const portForDsh = dshPort.server.address().port;
   await close(dshPort.server);
   const bin = join(dir, 'fake-dsh');
-  await writeFile(bin, `#!/bin/sh\nexec '${process.execPath}' '${fileURLToPath(new URL('../../admin/test/fake-dsh.mjs', import.meta.url))}'\n`, { mode: 0o700 });
+  const stderrMarker = 'synthetic-private-runtime-stderr';
+  await writeFile(bin, `#!/bin/sh\nprintf '%s\\n' '${stderrMarker}' >&2\nexec '${process.execPath}' '${fileURLToPath(new URL('../../admin/test/fake-dsh.mjs', import.meta.url))}'\n`, { mode: 0o700 });
   const dsh = start(process.execPath, '../../dsh-server/src/server.js', {
     PORT: String(portForDsh), SKAI_VAR_DIR: dir, SKAI_DSH_HOME: dir, AGENT_CWD: dir, DSH_BIN: bin, SKAI_ANALYTICS_DIR: analytics,
     DECIDER_URL: `${decisions.url}/decisions`, DSH_API_TOKEN: 'dsh-test', SKAI_CONVERSATIONS_DIR: staff, SKAI_ARCHIVE_CONVERSATIONS: '1',
     SKAI_LIVE_CHAT_PHOTOS: '1',
   });
+  let dshOutput = '';
   const dshBase = await new Promise((resolve, reject) => {
-    let output = '';
     dsh.stderr.on('data', (chunk) => {
-      output += chunk;
-      const address = output.match(/skai dsh-server on (http:\/\/127\.0\.0\.1:[1-9]\d*)\n/u)?.[1];
+      dshOutput += chunk;
+      const address = dshOutput.match(/skai dsh-server on (http:\/\/127\.0\.0\.1:[1-9]\d*)\n/u)?.[1];
       if (address) resolve(address);
     });
-    dsh.once('exit', () => reject(new Error(output)));
+    dsh.once('exit', () => reject(new Error(dshOutput)));
   });
   const reserved = await listen();
   const base = reserved.url;
@@ -381,6 +382,7 @@ test('real Dsh HTTP flow: voice metrics, captioned photo delivery, history, and 
   const photoReply = await sendPhotoTurn('Фото тестового роутера', productPhoto);
   assert.equal(photoReply.status, 200);
   assert.equal(decode('IngressMessage', Buffer.from(await photoReply.arrayBuffer())).text, 'Test photo received');
+  assert.ok(!dshOutput.includes(stderrMarker), 'showcase must not print raw DSH runtime stderr');
   assert.equal((await sendPhotoTurn('Какая модель?')).status, 200);
   const restored = await fetch(`${base}/history`, { headers: { cookie } });
   assert.equal(restored.status, 200);
