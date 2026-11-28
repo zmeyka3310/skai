@@ -181,6 +181,38 @@ check(
   liveReply.reply.slice(0, 80),
 );
 
+// кнопки оценки ответа
+const rated = await evalJs(`(() => {
+  const btn = document.querySelector('.sa-rate__btn');
+  if (!btn) return '';
+  btn.click();
+  return btn.getAttribute('aria-label') || 'yes';
+})()`);
+await sleep(600);
+const afterRate = await evalJs(`(() => ({
+  done: document.querySelectorAll('.sa-rate__done').length,
+  feedback: (window.__skaiFeedback || []).length,
+}))()`);
+check('live: кнопка оценки ответа работает', !!rated && afterRate.done > 0 && afterRate.feedback > 0, `${rated} → ${afterRate.done}, событий ${afterRate.feedback}`);
+
+// закрытие и повторное открытие окна
+await evalJs(`document.querySelector('.sa-icon[title="Свернуть"]').click()`);
+await sleep(700);
+const closed = await evalJs(`(() => ({
+  dialog: !!document.querySelector('.sa-page'),
+  overflow: getComputedStyle(document.documentElement).overflow,
+  launcher: !!document.querySelector('.sa-launch'),
+}))()`);
+check('live: окно закрывается кнопкой ✕ и страница разблокируется', !closed.dialog && closed.overflow !== 'hidden' && closed.launcher, JSON.stringify(closed));
+
+await evalJs(`document.querySelector('.sa-launch').click()`);
+await sleep(1500);
+const reopened = await evalJs(`(() => ({
+  dialog: !!document.querySelector('.sa-page'),
+  bubbles: document.querySelectorAll('.sa-bubble').length,
+}))()`);
+check('live: окно открывается повторно, история на месте', reopened.dialog && reopened.bubbles >= 3, `${reopened.bubbles} пузырей`);
+
 // ── 3. /new: окно очищается, токен удаляется, whoami выдаёт новый ──
 const historyBefore = await evalJs(`fetch('/api/history', { credentials: 'include' }).then((r) => r.arrayBuffer()).then((b) => b.byteLength)`);
 await sendMessage('/new');
