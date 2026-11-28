@@ -38,9 +38,33 @@ services:
       - "443:443"
     networks:
       - ingress
+      - logs
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - traefik-acme:/letsencrypt
+  dozzle:
+    image: docker.io/amir20/dozzle:v11.5.0
+    restart: unless-stopped
+    environment:
+      DOZZLE_BASE: /dozzle
+      DOZZLE_FILTER: label=com.docker.compose.project=skai
+      DOZZLE_ENABLE_ACTIONS: "false"
+      DOZZLE_ENABLE_SHELL: "false"
+    networks:
+      - logs
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: skai-logs
+      traefik.http.routers.skai-dozzle.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && (Path(`/dozzle`) || PathPrefix(`/dozzle/`)) && Header(`X-Dozzle-Token`, `${DOZZLE_TOKEN:?Set DOZZLE_TOKEN in .env}`)'
+      traefik.http.routers.skai-dozzle.entrypoints: websecure
+      traefik.http.routers.skai-dozzle.tls: "true"
+      traefik.http.routers.skai-dozzle.tls.certresolver: letsencrypt
+      traefik.http.routers.skai-dozzle.service: skai-dozzle
+      traefik.http.routers.skai-dozzle.middlewares: skai-dozzle-strip-token
+      traefik.http.middlewares.skai-dozzle-strip-token.headers.customrequestheaders.X-Dozzle-Token: ""
+      traefik.http.services.skai-dozzle.loadbalancer.server.port: "8080"
   watchtower:
     profiles: [autoupdate]
     image: docker.io/nickfedor/watchtower:1.24.2
@@ -61,6 +85,9 @@ networks:
     external: false
     name: skai-ingress
     driver: bridge
+  logs:
+    name: skai-logs
+    internal: true
 
 volumes:
   traefik-acme:

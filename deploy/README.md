@@ -16,9 +16,15 @@ docker --config "$PWD/deploy/.watchtower-docker" compose -f compose.yml -f compo
 curl --fail --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://skai.hudalla.dev/api/whoami
 ```
 
-The smoke check should print `204`. If the certificate isn't ready yet, check `docker compose -f compose.yml -f compose.prod.yml logs traefik` and retry. Only `/api` and `/api/*` are routed; this stack does not serve a frontend at `/`. Dsh is reachable by middleware at `http://dsh:8099`, with outbound internet access and no host port or Traefik route. Named volumes preserve middleware sessions and the ACME account and certificates across container replacement.
+The smoke check should print `204`. If the certificate isn't ready yet, check `docker compose -f compose.yml -f compose.prod.yml logs traefik` and retry. The app API is routed under `/api`; this stack does not serve a frontend at `/`. Dsh is reachable by middleware at `http://dsh:8099`, with outbound internet access and no host port or Traefik route. Named volumes preserve middleware sessions and the ACME account and certificates across container replacement.
 
-Once the app runs on the `deploy` tags, enable the optional `autoupdate` profile. Without it, the first-deploy command starts Traefik, middleware and Dsh, but not Watchtower.
+### Log viewer
+
+Before running production Compose, generate a random token with `openssl rand -hex 32` and set `DOZZLE_TOKEN` in the root `.env`. Dozzle is available at `https://skai.hudalla.dev/dozzle/` only when the request includes `X-Dozzle-Token` with that exact value. Requests with a missing or incorrect token get `404`. To use the UI, configure your browser or a local proxy to add the header to **every** request under `/dozzle/`, including assets and live log streams. Do not put the token in a URL or send it to other paths.
+
+Dozzle has no published port and only joins a private network shared with Traefik. Its UI is filtered to the Skai Compose project, and container actions and shell access are disabled. The token is visible to Docker administrators through the Traefik routing label; avoid sharing rendered Compose output. A read-only Docker socket mount does not restrict which API calls the socket accepts, so keep the container and Docker host trusted. To rotate the token, edit `.env` and reapply production Compose.
+
+Once the app runs on the `deploy` tags, enable the optional `autoupdate` profile. Without it, the first-deploy command starts Traefik, middleware, Dsh and Dozzle, but not Watchtower.
 
 If you already started the old standalone `skai-watchtower` Compose project, run `down` with its original Compose file before enabling this profile to avoid running two updaters.
 
@@ -32,3 +38,11 @@ Watchtower polls every five minutes and updates only opted-in Skai containers. I
 ## Rollback and removal
 
 Stop Watchtower with `docker compose -f compose.yml -f compose.prod.yml --profile autoupdate stop watchtower`. Omitting the profile from a later `up` does not stop an already-running Watchtower. Set `SKAI_IMAGE_TAG` in the root `.env` to the previous known-good commit SHA and rerun the app deploy and smoke check. Return to `deploy` and enable the profile again only when ready to resume updates. To remove the stack, run `docker compose -f compose.yml -f compose.prod.yml --profile autoupdate down`; don't use `down -v` unless you intend to delete sessions and ACME state.
+
+## Update the VPS checkout
+
+Run `bash deploy/update.sh` from a clean Git checkout on the VPS with an upstream branch, Docker Compose v2, and Python 3. The script validates the effective Compose settings, stops the production stack (including any existing Watchtower), runs `git pull --rebase`, validates again, then pulls and starts the published images. It does not remove named volumes. Expect downtime. Use `bash deploy/update.sh --check` for a preflight with no changes, or `COMPOSE_PROFILES=autoupdate bash deploy/update.sh` to restart Watchtower as well.
+
+Required values: root `.env` needs `SKAI_IMAGE_PREFIX`, `SKAI_IMAGE_TAG`, `TRAEFIK_ACME_EMAIL`, and `DOZZLE_TOKEN` (64 lowercase hex characters from `openssl rand -hex 32`); `middleware/.env` needs `OPENROUTER_API_KEY`; `dsh-server/.env` needs `DEEPSEEK_API_KEY` for the deployed agent. The script checks presence, not whether providers accept the keys. `DSH_API_TOKEN` is optional but must match in both service files if set. `DECIDER_URL` is optional: set it if you deploy a decider reachable from Dsh. `DSH_BASE_URL` is supplied by Compose. The experimental Dsh console is not configured or routed by this deployment.
+
+If the pull or startup fails after shutdown, fix the reported problem and retry. If the new revision requires env changes, edit the VPS env files and rerun the updated script. The script never prints resolved env values or sources the env files as shell code.
