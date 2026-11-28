@@ -25,7 +25,7 @@ services:
     image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-middleware:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
     restart: unless-stopped
     environment:
-      SKAI_LIVE_CHAT_PHOTOS: "${SKAI_LIVE_CHAT_PHOTOS-0}"
+      SKAI_LIVE_CHAT_PHOTOS: "${SKAI_LIVE_CHAT_PHOTOS-1}"
       SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-0}"
     labels:
       traefik.docker.network: skai-ingress
@@ -39,7 +39,7 @@ services:
     image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-dsh:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
     restart: unless-stopped
     environment:
-      SKAI_LIVE_CHAT_PHOTOS: "${SKAI_LIVE_CHAT_PHOTOS-0}"
+      SKAI_LIVE_CHAT_PHOTOS: "${SKAI_LIVE_CHAT_PHOTOS-1}"
       SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-0}"
     labels:
       com.centurylinklabs.watchtower.enable: "true"

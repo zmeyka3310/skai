@@ -112,10 +112,41 @@ Stop Watchtower with `docker compose -f compose.yml -f compose.prod.yml --profil
 
 If rolling back to before the frontend image existed, run `docker compose -f compose.yml -f compose.prod.yml stop frontend` with the current files, then use both Compose files from the older release along with its SHA. The frontend smoke checks do not apply to those releases.
 
+## Photo uploads in chat
+
+Photo attachments are enabled by default in production: `SKAI_LIVE_CHAT_PHOTOS` defaults to `1`
+for both `middleware` and `dsh`. The widget shows a paperclip next to the input only when
+middleware advertises the capability in `GET /api/whoami` (`X-Skai-Chat-Photos: 1`); without the
+header the button is hidden even though the bundle supports it.
+
+- The client re-encodes the chosen image to JPEG (≤ 900 KiB, original metadata dropped), asks for
+  explicit consent, and sends the caption in `IngressMessage.text` and the photo in
+  `IngressMessage.media`.
+- Dsh validates the JPEG magic and size, then passes the image to the agent. With the flag off,
+  middleware rejects media with `409`.
+
+Disable uploads per install (for example, to keep photos out of the demo):
+
+```sh
+# root .env
+SKAI_LIVE_CHAT_PHOTOS=0
+# recreate both services so the flag reaches middleware and dsh
+docker compose -f compose.yml -f compose.prod.yml up -d middleware dsh
+```
+
+Verify after deploying:
+
+```sh
+curl -si https://skai.hudalla.dev/api/whoami | grep -i x-skai-chat-photos   # expect: x-skai-chat-photos: 1
+```
+
+If the header is missing, either the value is `0` or the running middleware image predates the
+flag; pin `SKAI_IMAGE_TAG` to a release that includes it and recreate the services.
+
 ## Update the VPS checkout
 
 Run `bash deploy/update.sh` from a clean Git checkout on the VPS with an upstream branch, Docker Compose v2, and Python 3. The script updates the checkout, validates the configuration, and pulls all selected images **before** stopping the existing stack (including Watchtower). It then starts from the pulled images. A failed pull or validation leaves the running stack untouched. The restart causes downtime but does not remove named volumes. Use `bash deploy/update.sh --check` to validate the current checkout without pulling or restarting, or `COMPOSE_PROFILES=autoupdate bash deploy/update.sh` to restart Watchtower as well.
 
-Required values: root `.env` needs `SKAI_IMAGE_PREFIX`, `SKAI_IMAGE_TAG`, `TRAEFIK_ACME_EMAIL`, and `DOZZLE_TOKEN` (64 lowercase hex characters from `openssl rand -hex 32`); `middleware/.env` needs `OPENROUTER_API_KEY`; `dsh-server/.env` needs `DEEPSEEK_API_KEY` for the deployed agent. Preflight also checks the [voice secret files](#voice). If `DECIDER_URL` points to OpenRouter, preflight requires a decider key in `dsh-server/.env`. The script does not check whether providers accept the keys. `DSH_API_TOKEN` is optional but must match in both service files if set. `DSH_BASE_URL` is supplied by Compose. The experimental Dsh console is not configured or routed by this deployment.
+Required values: root `.env` needs `SKAI_IMAGE_PREFIX`, `SKAI_IMAGE_TAG`, `TRAEFIK_ACME_EMAIL`, and `DOZZLE_TOKEN` (64 lowercase hex characters from `openssl rand -hex 32`); `middleware/.env` needs `OPENROUTER_API_KEY`; `dsh-server/.env` needs `DEEPSEEK_API_KEY` for the deployed agent. Preflight also checks the [voice secret files](#voice). If `DECIDER_URL` points to OpenRouter, preflight requires a decider key in `dsh-server/.env`. The script does not check whether providers accept the keys. `DSH_API_TOKEN` is optional but must match in both service files if set. `SKAI_LIVE_CHAT_PHOTOS` is optional and defaults to `1` (set `0` to hide photo uploads in chat); `SKAI_DEMO_CHAT_ARCHIVE` defaults to `0`. `DSH_BASE_URL` is supplied by Compose. The experimental Dsh console is not configured or routed by this deployment.
 
 If the new revision requires env changes, edit the VPS env files and rerun the updated script. If startup fails after shutdown, fix the reported problem and retry. The script never prints resolved env values or sources the env files as shell code.
