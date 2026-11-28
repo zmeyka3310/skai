@@ -49,6 +49,8 @@ enum DshCategory {
     SALES = 4;
     // User wants to talk to a human
     HUMAN = 5;
+    // VOICE MODE OVERRIDE (CAN'T BE CLASIFIED, ONLY OVERWRITTEN)
+    VOICE = 6;
 }
 
 // HTTP(POST): $API_BASE/sendMessage
