@@ -71,7 +71,7 @@ void main() {
   float px = 2./uRes.y, t = .48*uTime;
   float lift = uVoice.x, twist = uVoice.y;
   vec4 light = vec4(0.);
-  vec3 mint = vec3(.50,.97,.91), iris = vec3(.60,.48,.96), rose = vec3(1.,.68,.77);
+  vec3 lime = vec3(.64,.90,.29), jade = vec3(.21,.59,.43), pearl = vec3(.81,.94,.94);
   float connect=uScene.x, listen=uScene.y, record=uScene.z, think=uScene.w;
   float synth=uReply.x, speak=uReply.y;
   float sound=record+speak;
@@ -90,7 +90,7 @@ void main() {
     float glint = pow(.5+.5*cos(a-t*.8-k*.28),12.);
     float thread = 1.-smoothstep(.0008,.0008+px,dist);
     float haze = .23*glint*exp(-dist*80.);
-    vec3 hue = mix(mint,rose,.5+.5*sin(a+k*.62));
+    vec3 hue = mix(lime,pearl,.5+.5*sin(a+k*.62));
     over(trails, mix(hue,vec3(1.),glint*.72), thread*(.28+.50*glint)+haze);
   }
   // Orbiting motes flare at the edge of their paths. They use the same ellipse
@@ -102,11 +102,11 @@ void main() {
     float dist = length(delta);
     float core = 1.-smoothstep(.003,.003+px,dist);
     float ray = exp(-abs(delta.y)*540.-abs(delta.x)*57.) + exp(-abs(delta.x)*670.-abs(delta.y)*95.);
-    over(trails,mix(mint,rose,k*.5),core+.48*ray+.25*exp(-46.*dist));
+    over(trails,mix(lime,pearl,k*.5),core+.48*ray+.25*exp(-46.*dist));
   }
   trails *= max(.0,1.-.95*think-.9*sound-.7*listen);
   float halo = exp(-8.*abs(length(p)-.65))*(.08+.07*lift+.07*twist);
-  over(light,mix(iris,mint,smoothstep(-.7,.7,-p.x)),halo);
+  over(light,mix(jade,lime,smoothstep(-.7,.7,-p.x)),halo);
   if (q.y >= 0.) light = trails + light*(1.-trails.a);
 
   float angle = atan(p.y,p.x+.00001);
@@ -128,24 +128,24 @@ void main() {
                + (.23+.17*twist)*cos(3.45*s.x+2.4*s.y-.62*sin(uTravel.y));
     float arch = .5+.5*cos(4.8*fold);
     float satin = smoothstep(.16,.88,arch);
-    vec3 dye = mix(iris,mint,smoothstep(-.46,.64,-s.x+.35*s.z+.52*lift));
-    dye = mix(dye,rose,smoothstep(.02,.95,s.x-.42*s.y+.19*cos(t*.4)+.68*twist));
+    vec3 dye = mix(jade,lime,smoothstep(-.46,.64,-s.x+.35*s.z+.52*lift));
+    dye = mix(dye,pearl,smoothstep(.02,.95,s.x-.42*s.y+.19*cos(t*.4)+.68*twist));
     float diffuse = .62+.38*max(0.,dot(n,normalize(vec3(-.55,.65,.9))));
-    vec3 silk = mix(vec3(.10,.075,.24),dye,.14+.78*satin)*diffuse;
+    vec3 silk = mix(vec3(.045,.105,.072),dye,.14+.78*satin)*diffuse;
     silk += .22*dye*pow(arch,9.);
     float yarn = .5+.5*cos(95.*fold);
     silk += .055*yarn*smoothstep(.18,.80,n.z);
     float rim = pow(1.-n.z,2.8);
-    silk = mix(silk, mix(rose,mint,.5+.5*sin(angle)),.76*rim);
-    silk = mix(silk,silk.g*vec3(.24,1.23,1.17),.8*(listen+record));
+    silk = mix(silk, mix(pearl,lime,.5+.5*sin(angle)),.76*rim);
+    silk = mix(silk,silk.g*vec3(.78,1.20,.36),.8*(listen+record));
     silk = mix(silk,vec3(1.,.54,.18)*(.27+arch*.7),think);
-    silk = mix(silk,vec3(1.,.42,.74)*(.26+.78*arch),.8*(synth+speak));
+    silk = mix(silk,pearl*(.26+.78*arch),.8*(synth+speak));
     over(light,silk,edge);
   }
   if (q.y < 0.) light = trails + light*(1.-trails.a);
   if (listen>.001) {
     float scan=fract(.32*t), dist=abs(length(p)-(.48+.46*scan));
-    over(light,mint,listen*sin(3.14159*scan)*(.75*line(dist,px)+.23*exp(-36.*dist)));
+    over(light,lime,listen*sin(3.14159*scan)*(.75*line(dist,px)+.23*exp(-36.*dist)));
   }
   if (think>.001) vortex(light,p,px,t,think);
   if (synth>.001) {
@@ -153,10 +153,10 @@ void main() {
       float k=float(i), reach=fract(t*.29+k*.2);
       vec2 loom=rotate(.67*k+.33*t)*p;
       float path=length(loom*vec2(1.,2.4))-(1.-.69*reach);
-      over(light,mix(rose,iris,reach),synth*sin(3.14159*reach)*(line(path,px*1.8)+.18*exp(-28.*abs(path))));
+      over(light,mix(pearl,jade,reach),synth*sin(3.14159*reach)*(line(path,px*1.8)+.18*exp(-28.*abs(path))));
     }
   }
-  if (sound>.001) soundstage(light,p,px,t,sound,speak/max(sound,.001),mix(mint,rose,speak/max(sound,.001)));
+  if (sound>.001) soundstage(light,p,px,t,sound,speak/max(sound,.001),mix(lime,pearl,speak/max(sound,.001)));
   gl_FragColor = vec4(light.rgb/max(light.a,.00001),light.a);
 }
 `;
