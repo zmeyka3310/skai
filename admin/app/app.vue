@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChartNoAxesCombined, ClipboardList, LayoutGrid, LogOut, RefreshCw, MessagesSquare, RadioTower } from 'lucide-vue-next'
+import { ChartNoAxesCombined, ClipboardList, FlaskConical, LayoutGrid, LogOut, RefreshCw, MessagesSquare, RadioTower } from 'lucide-vue-next'
 
 type Insights = Awaited<ReturnType<typeof import('../server/utils/insights.mjs').getInsights>>
 const config = useRuntimeConfig()
@@ -33,6 +33,7 @@ const navigation = [
   { id: 'incidents', label: 'Инциденты', icon: RadioTower },
   { id: 'demand', label: 'Спрос и визиты', icon: ChartNoAxesCombined },
   { id: 'conversations', label: 'Диалоги', icon: MessagesSquare },
+  { id: 'experiments', label: 'A/B тесты', icon: FlaskConical },
 ]
 const sections = computed(() => navigation.find(item => item.id === view.value) ?? navigation[0]!)
 const ranges = [['24h', '24 часа'], ['7d', '7 дней'], ['30d', '30 дней']]
@@ -214,6 +215,9 @@ onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
       <template v-else-if="view === 'conversations'">
         <ConversationPanel v-if="conversationsEnabled" :revision="archiveRevision" @expired="expire" />
         <UiCard v-else class="panel muted">Архив недоступен. Обратитесь к администратору стенда.</UiCard>
+      </template>
+      <template v-else-if="view === 'experiments'">
+        <ExperimentsPanel />
       </template>
       <template v-else>
         <p v-if="loadError" class="notice" role="alert">{{ data ? 'Не удалось обновить данные' : 'Данные недоступны' }}</p>
