@@ -49,7 +49,8 @@ export function voiceServer({ key, base = openRouter, fetcher = fetch }) {
       const text = typeof value?.text === 'string' ? value.text.trim() : '';
       if (!text || Buffer.byteLength(text) > maxTextBytes) throw new HttpError(400);
       const response = await call('/audio/speech', {
-        model: 'x-ai/grok-voice-tts-1.0', input: text, voice: 'ara',
+        model: 'bytedance-seed/seed-tts-3-0', input: text, voice: 'multi_female_nadia_v3_uranus_bigtts',
+        instructions: 'feminine, empathetic, expressive',
         response_format: 'mp3', output_delivery: 'stream',
       }, 45_000);
       await streamMp3(response, res, closed);

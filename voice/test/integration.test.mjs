@@ -77,8 +77,9 @@ async function harness(t, options = {}) {
   return { request, open, turn, speech, behavior, seen };
 }
 
-test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → Grok audio, once', async (t) => {
-  const { request, open, turn, speech, seen } = await harness(t);
+test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → Nadia audio, once', async (t) => {
+  const greeting = 'Привет! Я - Скай. Попробую помочь, или позову человека, если у меня не получится.';
+  const { request, open, turn, speech, seen } = await harness(t, { behavior: { reply: `**${greeting}**` } });
   const id = await open();
   const nextCall = await open();
   const response = await turn(id);
@@ -109,7 +110,8 @@ test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → G
   assert.equal(seen.voice[0].body.model, 'openai/whisper-1');
   assert.equal(seen.voice[0].body.language, 'ru');
   assert.deepEqual(seen.voice[1].body, {
-    model: 'x-ai/grok-voice-tts-1.0', input: 'Проверьте кабель.', voice: 'ara',
+    model: 'bytedance-seed/seed-tts-3-0', input: greeting, voice: 'multi_female_nadia_v3_uranus_bigtts',
+    instructions: 'feminine, empathetic, expressive',
     response_format: 'mp3', output_delivery: 'stream',
   });
 });
