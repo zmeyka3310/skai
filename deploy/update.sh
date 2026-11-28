@@ -52,9 +52,11 @@ if errors:
 '
 }
 
-check_config
-echo 'Production configuration passed.'
-[[ "${1:-}" != --check ]] || exit 0
+if [[ "${1:-}" == --check ]]; then
+  check_config
+  echo 'Production configuration passed.'
+  exit 0
+fi
 
 if [[ -n "$(git status --porcelain)" ]]; then
   echo 'The checkout is not clean; commit or move local changes before updating.' >&2
@@ -63,9 +65,11 @@ fi
 git rev-parse --abbrev-ref '@{upstream}' >/dev/null
 "${docker_cli[@]}" info >/dev/null
 
-trap 'echo "Update failed after shutdown began. Check the error above and rerun the script to start the stack." >&2' ERR
-"${compose[@]}" --profile autoupdate down
 git pull --rebase
 check_config
+echo 'Production configuration passed.'
+
+trap 'echo "Update failed after shutdown began. Check the error above and rerun the script to start the stack." >&2' ERR
+"${compose[@]}" --profile autoupdate down
 "${compose[@]}" up -d --no-build --pull always
 echo 'Production stack started.'
