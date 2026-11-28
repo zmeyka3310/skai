@@ -1,6 +1,6 @@
 # T-003 — Public demo route
 
-- Status: review (external approval pending)
+- Status: approved for merge
 - Owner: OpenCode implementation session
 - Branch: `task/t-003-internet-route`; isolated worktree of the same name.
 - Depends on: T-002 and the published frontend image.
