@@ -241,7 +241,7 @@ async function answer({ category, text, image, uid, state, channel = "chat" }) {
   // Changing a tariff is tariff selection, not billing: same message, SALES mode for this turn.
   const mode = channel === "voice" ? "VOICE" : category === "BILLING" && intent === "tariff_change" ? "SALES" : category;
   const needsAgent = route ? route.needsAgent >= Number(process.env.AGENT_THRESHOLD ?? 0.5) : true;
-  const canned = needsAgent ? null : cannedFor(category, intent, text);
+  const canned = needsAgent || image ? null : cannedFor(category, intent, text);
   if (canned) {
     await audit({ kind: "canned", uid, category, intent, decision: route, degraded, deciderMs: routeMs });
     return {
@@ -287,6 +287,9 @@ async function answer({ category, text, image, uid, state, channel = "chat" }) {
 
 /** Category routing shared by the middleware path and the live console. */
 async function handleMessage({ uid, category, text, image, media }) {
+  if (image && (category === "HUMAN" || category === "END")) {
+    return { status: 409, body: { kind: "error", error: "photo_not_supported_for_category", category } };
+  }
   if (category === "ABUSE") {
     await audit({ kind: "rejected", uid, category, reason: "abuse" });
     return { status: 403, body: { kind: "rejected", error: "abuse_not_accepted", category } };
@@ -320,7 +323,7 @@ async function handleMessage({ uid, category, text, image, media }) {
   }
   if (!text && !image) return { status: 400, body: { kind: "error", error: "empty_message", category } };
   const session = byUid(uid);
-  if (!session.history.some((message) => message.client === false) && isBareGreeting(text)) {
+  if (!image && !session.history.some((message) => message.client === false) && isBareGreeting(text)) {
     session.history.push({ text, client: true }, { text: GREETING, client: false });
     lastTurns.set(String(uid), { category, kind: "canned", intent: "smalltalk", mode: category, reason: "greeting" });
     await audit({ kind: "canned", uid, category, intent: "smalltalk", reason: "greeting" });
@@ -500,6 +503,9 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === "POST" && url.pathname === "/v1/live/message") {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
+      if (payload.image && process.env.SKAI_LIVE_CHAT_PHOTOS !== "1") {
+        return json(response, 409, { kind: "error", error: "photo_uploads_disabled" });
+      }
       let category = payload.category ?? "AUTO";
       let classifier = null;
       if (category === "AUTO") {
@@ -630,6 +636,13 @@ const server = createServer(async (request, response) => {
       }
       const category = CATEGORY[dshMessage.category];
       const text = dshMessage.message.text.trim();
+      const media = dshMessage.message.media;
+      if (media && process.env.SKAI_LIVE_CHAT_PHOTOS !== '1') return response.writeHead(409).end();
+      if (media && (!text || media.length < 4 || media.length > 900 * 1024 ||
+        media[0] !== 0xff || media[1] !== 0xd8 || media[2] !== 0xff)) {
+        return response.writeHead(400).end();
+      }
+      if (media && category === "VOICE") return response.writeHead(409).end();
       const tools = [];
       if (category === "VOICE") {
         let demoReply = "";
@@ -660,8 +673,8 @@ const server = createServer(async (request, response) => {
         uid: dshMessage.uid.toString(),
         category,
         text,
-        image: dshMessage.message.media?.toString("base64"),
-        media: dshMessage.message.media,
+        image: media?.toString("base64"),
+        media,
       }), tools, reportingChannel)).finally(() => {
         if (tools.length && demoArchiveDir) response.setHeader("X-Skai-Tools", tools.join(","));
       });
@@ -675,7 +688,11 @@ const server = createServer(async (request, response) => {
         category: CATEGORY[dshMessage.category],
         ...(lastTurns.get(String(dshMessage.uid)) ?? {}),
       };
-      await writeStaffArchive({ channel: reportingChannel, uid: dshMessage.uid, input: text, reply: result.body.text, tools });
+      if (!byUid(dshMessage.uid).history.some((message) => message.media?.length)) {
+        await writeStaffArchive({ channel: reportingChannel, uid: dshMessage.uid, input: text, reply: result.body.text, tools });
+      } else {
+        response.setHeader("X-Skai-Private-Turn", "1");
+      }
       return protobuf(response, 200, encodeIngressMessage({ text: result.body.text, client: false }));
     }
     response.writeHead(404).end();

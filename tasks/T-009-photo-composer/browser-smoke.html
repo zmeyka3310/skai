@@ -1,0 +1,89 @@
+<!doctype html><meta charset="utf-8">
+<script>
+window.__SKAI = { mode: 'demo' };
+const urls = new Set(), create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+URL.createObjectURL = file => { const url = create(file); urls.add(url); return url };
+URL.revokeObjectURL = url => { urls.delete(url); revoke(url) };
+let fetches = 0, posts = 0, posted, livePhotos = false;
+window.fetch = async (url, init) => {
+  fetches++;
+  if (url.endsWith('/sendMessage')) { posted = init.body; return new Response(null, {status: ++posts === 1 ? 503 : 204}) }
+  if (url.endsWith('/history') && posted) {
+    const size = posted.length;
+    return new Response(new Blob([new Uint8Array([10, size % 128 + 128, Math.floor(size / 128)]), posted]));
+  }
+  const headers = livePhotos && url.endsWith('/whoami') ? { 'x-skai-chat-photos': '1' } : {};
+  return new Response(url.endsWith('/history') ? new Uint8Array() : null, { headers });
+};
+</script>
+<script defer src="../../client/dist-demo/inject.js"></script>
+<body><output>pending</output>
+<script>
+const $ = s => document.querySelector(s);
+const assert = (ok, msg) => { if (!ok) throw new Error(msg) };
+const wait = (ms = 50) => new Promise(resolve => setTimeout(resolve, ms));
+const until = async (fn) => { for (let i = 0; i < 80; i++) { if (fn()) return; await wait() } throw new Error('timeout') };
+const choose = file => {
+  const transfer = new DataTransfer(); transfer.items.add(file);
+  const input = $('.sa-attach input:not([capture])');
+  input.files = transfer.files; input.dispatchEvent(new Event('change'));
+};
+window.addEventListener('load', async () => {
+  try {
+    $('.sa-launch').click();
+    await until(() => $('.sa-input__clip') && !$('.sa-input__clip').disabled);
+    const clip = $('.sa-input__clip'), send = $('.sa-input__send');
+    assert($('.sa-input').offsetHeight === 50, 'composer is not compact');
+    assert(clip.offsetWidth === 44 && send.offsetHeight === 44, 'bad touch dimensions');
+    clip.click(); await wait();
+    assert($('.sa-attach__options button') && $('input[capture]').getAttribute('capture') === 'environment', 'no camera option');
+    dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await wait();
+    assert(!$('.sa-attach__options') && document.activeElement === clip, 'Escape did not close options');
+    choose(new File(['bogus'], 'bad.png', {type:'image/png'}));
+    await until(() => $('.sa-photo-error'));
+    assert(urls.size === 0 && !$('.sa-photo-draft'), 'invalid file leaked or rendered');
+    const c = document.createElement('canvas'); c.width = 20; c.height = 10;
+    c.getContext('2d').fillRect(0, 0, 20, 10);
+    const blob = await new Promise(resolve => c.toBlob(resolve));
+    const photo = new File([blob], 'synthetic.png', { type: blob.type });
+    choose(photo); await until(() => $('.sa-photo-draft img'));
+    assert(send.disabled && urls.size === 1, 'caption not required');
+    $('.sa-photo-draft button').click(); await wait();
+    assert(!$('.sa-photo-draft') && urls.size === 0, 'remove failed');
+    choose(photo); await until(() => $('.sa-photo-draft img'));
+    const input = $('.sa-input input[type=text]'); input.value = 'Фото тестового роутера'; input.dispatchEvent(new Event('input'));
+    await wait(); send.click();
+    await until(() => $('.sa-photo figcaption'));
+    assert($('.sa-photo figcaption').textContent === 'Фото тестового роутера', 'missing caption');
+    assert(urls.size === 1 && !$('.sa-photo-draft') && fetches === 0, 'photo is not local');
+    $('.sa-icon').click(); await wait();
+    assert(urls.size === 0 && !$('.sa-photo'), 'reset leaked photo');
+    const launchLive = async () => {
+      document.querySelector('#skai-chat-host')?.remove();
+      const script = document.createElement('script'); script.src = '../../client/dist/inject.js';
+      await new Promise((resolve, reject) => { script.onload = resolve; script.onerror = reject; document.body.append(script) });
+    };
+    await launchLive();
+    $('.sa-launch').click(); await until(() => fetches === 2);
+    assert(!$('.sa-input__clip') && !$('.sa-input__icon'), 'production must not offer uploads by default');
+    livePhotos = true;
+    await launchLive();
+    $('.sa-launch').click(); await until(() => fetches === 4);
+    assert($('.sa-input__clip') && !$('.sa-input__icon'), 'production attachment UI missing');
+    assert($('.sa-page__foot').offsetHeight <= 68, 'production footer too tall');
+    choose(photo); await until(() => $('.sa-photo-draft img'));
+    const caption = $('.sa-input input[type=text]'); caption.value = 'Тест'; caption.dispatchEvent(new Event('input'));
+    await wait(); assert($('.sa-input__send').disabled && posts === 0, 'consent bypass');
+    $('.sa-photo-consent input').click(); await wait(); $('.sa-input__send').click();
+    await until(() => $('.sa-fail button'));
+    assert(posts === 1 && posted.includes(0xff) && $('.sa-photo figcaption')?.firstChild.textContent === 'Тест', 'posted photo or caption missing');
+    assert($('.sa-photo figcaption small'), 'unconfirmed delivery not marked');
+    const firstPost = String(posted);
+    $('.sa-fail button').click(); await until(() => posts === 2 && !$('.sa-photo figcaption small'));
+    assert(String(posted) === firstPost && document.querySelectorAll('.sa-photo').length === 1, 'retry changed or duplicated attachment');
+    await launchLive(); $('.sa-launch').click(); await until(() => $('.sa-photo figcaption'));
+    assert($('.sa-photo figcaption').textContent === 'Тест', 'photo history missing');
+    $('output').textContent = 'SMOKE PASS';
+  } catch (error) { $('output').textContent = 'SMOKE FAIL: ' + error.stack }
+});
+</script>

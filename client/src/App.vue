@@ -8,6 +8,7 @@ import { createHttpTransport } from './transport.js'
 import texts from './texts.js'
 import { createSession } from './demo/engine.js'
 import { renderAssistantMarkdown } from './markdown.js'
+import { encodeChatPhoto, isChatPhoto, photoTypes } from './photo.js'
 
 const props = defineProps({
   config: { type: Object, default: () => ({}) },
@@ -30,7 +31,7 @@ const operatorHref = props.config.operatorHref || texts.operator.href
 let session = isLive ? null : createSession()
 const livePhase = ref(isLive ? 'idle' : 'ready')
 const liveError = ref(null)
-let lastSent = ''
+let lastSent = null
 let seq = 0
 const nextId = () => `m${++seq}`
 
@@ -39,6 +40,15 @@ const messages = ref([])
 const chips = ref([])
 const typing = ref(false)
 const draft = ref('')
+const photoMenu = ref(false)
+const draftPhoto = ref('')
+const photoConsent = ref(false)
+let draftMedia
+const photoError = ref('')
+const photoLoading = ref(false)
+const photosEnabled = ref(!isLive)
+const photoUrls = new Set()
+let photoToken = 0
 const step = ref('welcome')
 const progress = ref(0)
 const formError = ref('')
@@ -52,6 +62,10 @@ const bodyEl = ref(null)
 const launcherMascot = ref(null)
 const idleMascot = ref(null)
 const thinkMascot = ref(null)
+const attachEl = ref(null)
+const cameraEl = ref(null)
+const photoFileEl = ref(null)
+const draftEl = ref(null)
 
 const motionQuery =
   typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -70,12 +84,16 @@ const fmt = (n) => new Intl.NumberFormat('ru-RU').format(n)
 
 const inputEnabled = computed(() => !['order', 'done'].includes(step.value))
 const placeholder = computed(() => {
+  if (draftPhoto.value) return texts.photo.caption
+  if (isLive) return texts.placeholder
   if (step.value === 'address' || step.value === 'no-coverage') return 'Улица и дом: Ленинградский 12'
   if (step.value === 'router-model') return 'Модель роутера, напр. TP-Link TL-WR740N'
   return 'Спросите: «какой тариф для 4K?»'
 })
 
 const busy = computed(() => typing.value || livePhase.value === 'init')
+const canSend = computed(() => !!draft.value.trim() && !busy.value && !photoLoading.value &&
+  (!isLive || !draftPhoto.value || photoConsent.value))
 const headerTitle = computed(() => (isLive ? texts.header.title : 'Помощник СкайНэт'))
 const headerStatus = computed(() => {
   if (typing.value) return isLive ? texts.header.statusThinking : 'думает…'
@@ -144,27 +162,105 @@ async function play(turn) {
 }
 
 function pick(id) {
-  if (typing.value || !id) return
+  if (typing.value || photoLoading.value || draftPhoto.value || !id) return
+  photoMenu.value = false
   chips.value = []
   if (isLive) return
   play(session.pick(id))
 }
 
+function releasePhoto(url) {
+  if (photoUrls.delete(url)) URL.revokeObjectURL(url)
+}
+
+function keepPhoto(blob) {
+  const url = URL.createObjectURL(blob)
+  photoUrls.add(url)
+  return url
+}
+
+function clearPhotos() {
+  photoToken++
+  photoLoading.value = false
+  photoMenu.value = false
+  draftPhoto.value = ''
+  draftMedia = undefined
+  photoConsent.value = false
+  photoError.value = ''
+  for (const url of photoUrls) releasePhoto(url)
+}
+
+async function selectPhoto(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file || !photosEnabled.value || busy.value || photoLoading.value) return
+  photoMenu.value = false
+  photoError.value = ''
+  if (!photoTypes.includes(file.type) || !file.size || file.size > 10_000_000) {
+    photoError.value = texts.photo.invalid
+    nextTick(() => attachEl.value?.focus())
+    return
+  }
+
+  const token = ++photoToken
+  photoLoading.value = true
+  const url = keepPhoto(file)
+  try {
+    const image = new Image()
+    image.src = url
+    await image.decode()
+    if (token !== photoToken) return
+    const normalized = isLive ? await encodeChatPhoto(image) : file
+    const media = isLive ? new Uint8Array(await normalized.arrayBuffer()) : undefined
+    if (token !== photoToken) return
+    releasePhoto(draftPhoto.value)
+    draftPhoto.value = isLive ? keepPhoto(normalized) : url
+    draftMedia = media
+    photoConsent.value = false
+  } catch {
+    if (token === photoToken) photoError.value = texts.photo.invalid
+  } finally {
+    if (url !== draftPhoto.value) releasePhoto(url)
+    if (token === photoToken) {
+      photoLoading.value = false
+      nextTick(() => (photoError.value ? attachEl.value : draftEl.value)?.focus())
+    }
+  }
+}
+
+function removePhoto() {
+  releasePhoto(draftPhoto.value)
+  draftPhoto.value = ''
+  draftMedia = undefined
+  photoConsent.value = false
+  photoError.value = ''
+  nextTick(() => attachEl.value?.focus())
+}
+
 function sendText() {
   const text = draft.value.trim()
-  if (!text || typing.value) return
+  if (!canSend.value) return
   // команда «новый диалог»: окно очищается, токен удаляется и выдаётся новый
-  if (text === '/new') {
+  if (text === '/new' && !draftPhoto.value) {
     draft.value = ''
     startNewDialog()
     return
   }
   if (isLive) {
+    const message = { text, media: draftMedia, photo: draftPhoto.value }
     draft.value = ''
-    liveSend(text)
+    draftPhoto.value = ''
+    draftMedia = undefined
+    photoConsent.value = false
+    photoMenu.value = false
+    photoError.value = ''
+    liveSend(message)
     return
   }
-  messages.value.push({ id: `u${Date.now()}`, from: 'user', kind: 'text', text })
+  messages.value.push({ id: `u${++seq}`, from: 'user', kind: 'text', text, photo: draftPhoto.value })
+  draftPhoto.value = ''
+  photoError.value = ''
+  photoMenu.value = false
   draft.value = ''
   chips.value = []
   scrollDown()
@@ -184,26 +280,35 @@ const asMessage = (message) => ({
   from: message.client ? 'user' : 'bot',
   kind: 'text',
   text: message.text,
+  photo: message.client && isChatPhoto(message.media)
+    ? keepPhoto(new Blob([message.media], { type: 'image/jpeg' }))
+    : '',
 })
 
 async function connectLive() {
+  const token = runToken
   livePhase.value = 'init'
   liveError.value = null
+  clearPhotos()
   typing.value = true
   messages.value = []
   chips.value = []
   scrollDown()
 
   try {
-    await transport.whoami()
+    const capabilities = await transport.whoami()
+    if (token !== runToken) return
+    photosEnabled.value = capabilities.photos
     const history = await transport.history()
-    const restored = history.filter((message) => message.text).map(asMessage)
+    if (token !== runToken) return
+    const restored = history.filter((message) => message.text || (message.client && isChatPhoto(message.media))).map(asMessage)
     // Приветствие — первое сообщение диалога; оно остаётся и после перезагрузки
     // страницы, история восстанавливается из /history следом за ним.
     messages.value = [{ id: nextId(), from: 'bot', kind: 'text', text: texts.welcome, system: true }, ...restored]
     typing.value = false
     livePhase.value = 'ready'
   } catch (cause) {
+    if (token !== runToken) return
     typing.value = false
     livePhase.value = 'error'
     fail(cause)
@@ -211,43 +316,55 @@ async function connectLive() {
   scrollDown()
 }
 
-async function liveSend(text, { resend = false } = {}) {
-  const value = String(text || '').trim()
-  if (!value || typing.value) return
+async function liveSend(message, { resend = false } = {}) {
+  if (busy.value) return
+  const token = runToken
   liveError.value = null
   if (!resend) {
-    messages.value.push({ id: `u${Date.now()}`, from: 'user', kind: 'text', text: value })
-    lastSent = value
+    messages.value.push({ id: nextId(), from: 'user', kind: 'text', text: message.text, photo: message.photo })
+    lastSent = message
+    lastSent.id = messages.value.at(-1).id
   }
   typing.value = true
   scrollDown()
 
   try {
-    const reply = await transport.send(value)
-    typing.value = false
+    const reply = await transport.send(message.text, message.media)
+    if (token !== runToken) return
+    const bubble = messages.value.find((entry) => entry.id === message.id)
+    if (bubble) bubble.photoFailed = false
+    lastSent = null
     if (reply.text) {
       messages.value.push({ id: nextId(), from: 'bot', kind: 'text', text: reply.text })
     } else {
       messages.value.push({ id: nextId(), from: 'bot', kind: 'text', text: texts.emptyReply, system: true })
     }
   } catch (cause) {
-    typing.value = false
+    if (token !== runToken) return
+    const bubble = messages.value.find((entry) => entry.id === message.id)
+    if (bubble?.photo) bubble.photoFailed = true
     if (cause?.kind === 'session') {
       // Сессию обновляем, но отправку не повторяем сами: у middleware нет
       // идентификатора хода (D4), дубль POST создал бы второе сообщение.
       try {
-        await transport.whoami()
+        const capabilities = await transport.whoami()
+        if (token !== runToken) return
+        photosEnabled.value = capabilities.photos
         livePhase.value = 'ready'
       } catch {
+        if (token !== runToken) return
         livePhase.value = 'error'
       }
     }
     fail(cause)
+  } finally {
+    if (token === runToken) typing.value = false
   }
   scrollDown()
 }
 
 function retry() {
+  if (busy.value) return
   liveError.value = null
   if (!lastSent) {
     connectLive()
@@ -264,7 +381,8 @@ function startChat() {
 /** Новый диалог по команде `/new` (и по кнопке «Начать заново»):
  *  окно сообщений очищается, в live-режиме middleware отзывает токен и выдаёт новый. */
 async function startNewDialog() {
-  runToken++
+  const token = ++runToken
+  clearPhotos()
   messages.value = []
   chips.value = []
   typing.value = false
@@ -275,7 +393,7 @@ async function startNewDialog() {
   form.agree = false
   progress.value = 0
   liveError.value = null
-  lastSent = ''
+  lastSent = null
 
   if (!isLive) {
     session = createSession()
@@ -289,13 +407,14 @@ async function startNewDialog() {
   try {
     await transport.reset()
   } catch (cause) {
+    if (token !== runToken) return
     typing.value = false
     livePhase.value = 'error'
     fail(cause)
     scrollDown()
     return
   }
-  await connectLive()
+  if (token === runToken) await connectLive()
 }
 
 /* ------------------------------------------------------------------ *
@@ -413,11 +532,12 @@ function openChat() {
     pageEl.value?.focus({ preventScroll: true })
     if (!idleAnim) idleAnim = makeAnim(idleMascot.value, mascotData)
     if (!thinkAnim) thinkAnim = makeAnim(thinkMascot.value, thinkData, false)
-    if (!messages.value.length) startChat()
+    if (!messages.value.length && !busy.value) startChat()
   })
 }
 
 function closeChat() {
+  photoMenu.value = false
   open.value = false
   unlockPage()
   nextTick(() => launcherEl.value?.focus())
@@ -429,6 +549,7 @@ function closeChat() {
 }
 
 function resetChat() {
+  if (isLive && busy.value) return
   startNewDialog()
 }
 
@@ -436,6 +557,11 @@ function onKeydown(event) {
   if (!open.value) return
 
   if (event.key === 'Escape') {
+    if (photoMenu.value) {
+      photoMenu.value = false
+      nextTick(() => attachEl.value?.focus())
+      return
+    }
     closeChat()
     return
   }
@@ -521,6 +647,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  runToken++
+  clearPhotos()
   unlockPage()
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('resize', onResize)
@@ -558,7 +686,7 @@ onBeforeUnmount(() => {
             </span>
           </span>
 
-          <button class="sa-icon" type="button" title="Начать заново — /new" aria-label="Начать заново" @click="resetChat">⟲</button>
+          <button class="sa-icon" type="button" title="Начать заново — /new" aria-label="Начать заново" :disabled="isLive && busy" @click="resetChat">⟲</button>
           <button class="sa-icon" type="button" title="Свернуть" aria-label="Свернуть чат" @click="closeChat">✕</button>
 
           <span class="sa-bar"><i :style="{ width: progress * 100 + '%' }"></i></span>
@@ -569,7 +697,11 @@ onBeforeUnmount(() => {
           <template v-for="m in messages" :key="m.id">
             <!-- реплика пользователя -->
             <div v-if="m.from === 'user'" class="sa-row sa-row--user">
-              <p class="sa-bubble">{{ m.text }}</p>
+              <figure v-if="m.photo" class="sa-bubble sa-photo">
+                <img :src="m.photo" :alt="texts.photo.sent" />
+                <figcaption>{{ m.text }}<small v-if="m.photoFailed">{{ texts.photo.notConfirmed }}</small></figcaption>
+              </figure>
+              <p v-else class="sa-bubble">{{ m.text }}</p>
             </div>
 
             <!-- ответ помощника -->
@@ -741,8 +873,9 @@ onBeforeUnmount(() => {
           <div v-if="liveError" class="sa-fail" role="alert">
             <b>Не получилось связаться</b>
             <p>{{ liveError.text }}</p>
+            <p v-if="liveError.retryable && lastSent?.media">{{ texts.photo.duplicate }}</p>
             <div class="sa-fail__actions">
-              <button v-if="liveError.retryable" class="sa-btn" type="button" @click="retry">Повторить</button>
+              <button v-if="liveError.retryable" class="sa-btn" type="button" @click="retry">{{ lastSent?.media ? texts.photo.resend : texts.retry }}</button>
               <a class="sa-fail__link" :href="operatorHref" target="_blank" rel="noreferrer noopener">Связаться с оператором</a>
             </div>
           </div>
@@ -756,12 +889,10 @@ onBeforeUnmount(() => {
 
         <footer class="sa-page__foot">
           <div class="sa-dock">
-            <!-- крупный маскот стоит слева от поля ввода -->
             <div class="sa-dock__stand">
               <div class="sa-stand" aria-hidden="true">
                 <span ref="idleMascot" class="sa-mascot" :class="{ 'is-dim': typing }"></span>
                 <span ref="thinkMascot" class="sa-mascot" :class="{ 'is-dim': !typing }"></span>
-                <i class="sa-stand__shadow"></i>
               </div>
             </div>
 
@@ -773,36 +904,62 @@ onBeforeUnmount(() => {
                   class="sa-chip"
                   :class="{ 'sa-chip--primary': c.primary }"
                   type="button"
+                  :disabled="!!draftPhoto || photoLoading"
                   @click="pick(c.id)"
                 >
                   {{ c.label }}
                 </button>
               </div>
 
-              <form v-if="inputEnabled" class="sa-input" @submit.prevent="sendText">
-                <span class="sa-input__icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24">
-                    <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2" />
-                    <path d="M16.5 16.5 21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-                  </svg>
-                </span>
-                <input
-                  v-model="draft"
-                  type="text"
-                  :placeholder="busy ? 'Думаю над ответом…' : placeholder"
-                  :disabled="busy"
-                  aria-label="Спросите помощника"
-                />
-                <button type="submit" :disabled="!draft.trim() || busy" aria-label="Отправить">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M4 11.5 20 4l-7.5 16-2.2-6.3L4 11.5Z" fill="currentColor" />
-                  </svg>
-                </button>
+              <form v-if="inputEnabled" class="sa-composer" @submit.prevent="sendText">
+                <div v-if="draftPhoto" class="sa-photo-draft">
+                  <img :src="draftPhoto" :alt="texts.photo.preview" />
+                  <button type="button" :aria-label="texts.photo.remove" :title="texts.photo.remove" :disabled="photoLoading" @click="removePhoto">✕</button>
+                </div>
+                <label v-if="isLive && draftPhoto" class="sa-photo-consent">
+                  <input v-model="photoConsent" type="checkbox" :disabled="busy || photoLoading" />
+                  <span>{{ texts.photo.consent }}</span>
+                </label>
+                <p v-if="photoError" class="sa-photo-error" role="alert">{{ photoError }}</p>
+                <div class="sa-input">
+                  <div v-if="photosEnabled" class="sa-attach">
+                    <button
+                      ref="attachEl" class="sa-input__clip" type="button"
+                      :aria-label="texts.photo.attach" :title="texts.photo.attach"
+                      :aria-expanded="photoMenu" :disabled="busy || photoLoading"
+                      @click="photoMenu = !photoMenu"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <path d="M21 11.5 12.5 20a5 5 0 0 1-7.1-7.1l9.2-9.2a3.5 3.5 0 0 1 5 5l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
+                      </svg>
+                    </button>
+                    <div v-if="photoMenu" class="sa-attach__options">
+                      <button type="button" @click="cameraEl?.click()">{{ texts.photo.camera }}</button>
+                      <button type="button" @click="photoFileEl?.click()">{{ texts.photo.choose }}</button>
+                      <p v-if="!isLive">{{ texts.photo.local }}</p>
+                    </div>
+                    <input ref="cameraEl" type="file" accept="image/*" capture="environment" hidden @change="selectPhoto" />
+                    <input ref="photoFileEl" type="file" :accept="photoTypes.join(',')" hidden @change="selectPhoto" />
+                  </div>
+                  <input
+                    ref="draftEl"
+                    v-model="draft"
+                    type="text"
+                    :placeholder="busy ? texts.placeholderBusy : placeholder"
+                    :disabled="busy"
+                    :aria-label="draftPhoto ? texts.photo.caption : texts.placeholder"
+                    @focus="photoMenu = false"
+                    @input="photoConsent = false"
+                  />
+                  <button class="sa-input__send" type="submit" :disabled="!canSend" :aria-label="texts.send">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M4 11.5 20 4l-7.5 16-2.2-6.3L4 11.5Z" fill="currentColor" />
+                    </svg>
+                  </button>
+                </div>
               </form>
               <p v-else class="sa-foot__note">Выберите вариант в сообщении выше</p>
             </div>
-
-            <div class="sa-dock__spacer" aria-hidden="true"></div>
           </div>
         </footer>
       </section>

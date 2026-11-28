@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import { createHttpTransport, kindForStatus, looksLikeReplyText, TransportError } from '../src/transport.js';
 import { decodeIngressMessage, encodeIngressHistory, encodeIngressMessage } from '../src/proto.js';
+import { isChatPhoto, maxPhotoBytes } from '../src/photo.js';
 
 const PROTOBUF = 'application/x-protobuf';
 
@@ -23,10 +24,15 @@ function fakeFetch(routes) {
 test('whoami: GET, cookie-запрос с credentials, 204 — успех', async () => {
   const fetchImpl = fakeFetch({ 'GET /api/whoami': { status: 204 } });
   const transport = createHttpTransport({ apiBase: '/api/', fetchImpl });
-  assert.equal(await transport.whoami(), true);
+  assert.deepEqual(await transport.whoami(), { photos: false });
   assert.equal(fetchImpl.calls[0].url, '/api/whoami');
   assert.equal(fetchImpl.calls[0].init.credentials, 'include');
   assert.equal(fetchImpl.calls[0].init.method, 'GET');
+});
+
+test('whoami exposes live photo support only when explicitly advertised', async () => {
+  const fetchImpl = fakeFetch({ 'GET /api/whoami': { status: 204, headers: { 'x-skai-chat-photos': '1' } } });
+  assert.deepEqual(await createHttpTransport({ fetchImpl }).whoami(), { photos: true });
 });
 
 test('reset: удаление токена и новый whoami — GET /whoami?reset=1', async () => {
@@ -78,6 +84,25 @@ test('send: 204 — ответа нет, но это не ошибка', async (
   const fetchImpl = fakeFetch({ 'POST /api/sendMessage': { status: 204 } });
   const transport = createHttpTransport({ apiBase: '/api', fetchImpl });
   assert.deepEqual(await transport.send('привет'), { text: '' });
+});
+
+test('a full-size JPEG and its caption are sent together and can be read back from history', async () => {
+  const media = new Uint8Array(maxPhotoBytes);
+  media.set([0xff, 0xd8, 0xff, 0xe0]);
+  const message = { text: 'Фото тестового роутера', client: true, media };
+  const fetchImpl = fakeFetch({
+    'POST /api/sendMessage': { status: 204 },
+    'GET /api/history': { headers: { 'content-type': PROTOBUF }, body: encodeIngressHistory([message]) },
+  });
+  const transport = createHttpTransport({ fetchImpl });
+  await transport.send(message.text, media);
+  assert.deepEqual(decodeIngressMessage(fetchImpl.calls[0].init.body), message);
+  assert.deepEqual(await transport.history(), [message]);
+  assert.equal(isChatPhoto(media), true);
+  assert.equal(isChatPhoto(new Uint8Array([137, 80, 78, 71])), false);
+  const oversized = new Uint8Array(maxPhotoBytes + 1);
+  oversized.set(media);
+  assert.equal(isChatPhoto(oversized), false);
 });
 
 test('коды ошибок переводятся в стабильные виды', () => {
