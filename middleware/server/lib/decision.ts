@@ -3,17 +3,16 @@ import { ofetch } from 'ofetch';
 import { elapsedMs, type Debug } from './debug';
 
 export const options = {
-  ABUSE:
-    'Off-topic message guaranteed not related to internet provider support; a greeting, a question about this chat or a request to repeat something is not off-topic',
-  END: 'Only if the user is obviously done talking; never for a greeting or a question',
-  TECH_SUPPORT: 'Internet provider tech-support',
-  BILLING: 'Billing specific for an existing customer',
-  SALES: 'Looking to connect or exploring prices/services',
-  HUMAN: 'User wants to talk to a human',
+  ABUSE: 'Anything off-topic or absurd',
+  END: 'The user is clearly finishing the conversation',
+  TECH_SUPPORT: 'Technical support and outages',
+  BILLING: 'Payment related messages',
+  SALES: 'Wants to connect, asks about prices or services',
+  HUMAN: 'Asking for a human',
 } as const;
 
 export type Category = keyof typeof options;
-export const question = 'Classify the last message in an internet provider support chat';
+export const question = 'Classify the message in an internet provider support chat';
 
 export async function decide(input: {
   state: string[];

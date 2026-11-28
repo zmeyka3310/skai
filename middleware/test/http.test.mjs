@@ -195,7 +195,7 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
     assert.deepEqual(JSON.parse(decision.body.state), ['Client: old', 'Client: Offline', 'Dsh: Any lights?', '(LAST) Client: No lights']);
     const question = decision.body.questions.category;
     assert.equal(question.type, 'choice');
-    assert.equal(question.instructions, 'Classify the last message in an internet provider support chat');
+    assert.equal(question.instructions, 'Classify the message in an internet provider support chat');
     assert.deepEqual(Object.keys(question.criteria), ['ABUSE', 'END', 'TECH_SUPPORT', 'BILLING', 'SALES', 'HUMAN']);
   } finally {
     release();
