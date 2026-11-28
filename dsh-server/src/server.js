@@ -60,12 +60,17 @@ const SIGNALS_FILE = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "signals.json");
 const SKYNET_OUTBOX = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "skynet-outbox.jsonl");
 const stagedSignals = process.env.SKAI_ADMIN_DEMO_SIGNAL === "1";
 let lastConversationError = 0;
-const archive = conversationWriter(process.env.SKAI_ARCHIVE_CONVERSATIONS === "1" && process.env.DSH_API_TOKEN ? process.env.SKAI_CONVERSATIONS_DIR : null, () => {
+const onConversationError = () => {
   if (Date.now() - lastConversationError > 60_000) {
     lastConversationError = Date.now();
     process.stderr.write("conversation archive write failed\n");
   }
-});
+};
+const archiveDir = process.env.SKAI_CONVERSATIONS_DIR;
+const demoArchiveDir = process.env.SKAI_DEMO_CHAT_ARCHIVE === "1" ? process.env.SKAI_DEMO_CONVERSATIONS_DIR : null;
+if (demoArchiveDir) await mkdir(demoArchiveDir, { recursive: true, mode: 0o700 }).catch(onConversationError);
+const writeStaffArchive = conversationWriter(process.env.SKAI_ARCHIVE_CONVERSATIONS === "1" && process.env.DSH_API_TOKEN?.trim() ? archiveDir : null, onConversationError);
+const writeDemoArchive = conversationWriter(demoArchiveDir, onConversationError);
 let lastAnalyticsError = 0;
 const analytics = analyticsWriter(process.env.SKAI_ANALYTICS_DIR, {
   demo: stagedSignals,
@@ -618,22 +623,28 @@ const server = createServer(async (request, response) => {
       const category = CATEGORY[dshMessage.category];
       const text = dshMessage.message.text.trim();
       if (category === "VOICE") {
-        // Voice is a channel override, not a topic: the topic is classified here.
-        const voice = byUid(`voice:${dshMessage.uid}`);
-        const { first, voiceTurn } = await serialTurn(`voice:${dshMessage.uid}`, async () => {
-          const first = !voice.history.length || voice.closed;
-          const voiceTurn = await trackDialogue(voice, "voice", text, category, () => handleVoice({ uid: dshMessage.uid.toString(), text }));
-          return { first, voiceTurn };
-        });
-        if (voiceTurn.status !== 200) {
-          response.writeHead(voiceTurn.status).end();
-          return;
+        let demoReply = "";
+        let status;
+        try {
+          // Voice is a channel override, not a topic: the topic is classified here.
+          const voice = byUid(`voice:${dshMessage.uid}`);
+          const { first, voiceTurn } = await serialTurn(`voice:${dshMessage.uid}`, async () => {
+            const first = !voice.history.length || voice.closed;
+            const voiceTurn = await trackDialogue(voice, "voice", text, category, () => handleVoice({ uid: dshMessage.uid.toString(), text }));
+            return { first, voiceTurn };
+          });
+          status = voiceTurn.status;
+          if (status === 200) {
+            demoReply = first && voiceTurn.body.kind !== "greeting"
+              ? `${VOICE_GREETING} ${voiceTurn.body.text}`
+              : voiceTurn.body.text;
+            await writeStaffArchive({ channel: "voice", uid: dshMessage.uid, input: text, reply: demoReply });
+          }
+        } finally {
+          await writeDemoArchive({ channel: "voice", uid: dshMessage.uid, input: dshMessage.message.text, reply: demoReply });
         }
-        const reply = first && voiceTurn.body.kind !== "greeting"
-          ? `${VOICE_GREETING} ${voiceTurn.body.text}`
-          : voiceTurn.body.text;
-        await archive({ channel: "voice", uid: dshMessage.uid, input: text, reply });
-        return protobuf(response, 200, encodeIngressMessage({ text: reply, client: false }));
+        if (status !== 200) return response.writeHead(status).end();
+        return protobuf(response, 200, encodeIngressMessage({ text: demoReply, client: false }));
       }
       const result = await serialTurn(`chat:${dshMessage.uid}`, () => trackDialogue(byUid(dshMessage.uid), "chat", text, category, () => handleMessage({
         uid: dshMessage.uid.toString(),
@@ -652,7 +663,7 @@ const server = createServer(async (request, response) => {
         category: CATEGORY[dshMessage.category],
         ...(lastTurns.get(String(dshMessage.uid)) ?? {}),
       };
-      await archive({ channel: "chat", uid: dshMessage.uid, input: text, reply: result.body.text });
+      await writeStaffArchive({ channel: "chat", uid: dshMessage.uid, input: text, reply: result.body.text });
       return protobuf(response, 200, encodeIngressMessage({ text: result.body.text, client: false }));
     }
     response.writeHead(404).end();

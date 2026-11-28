@@ -12,7 +12,7 @@ for tool in docker python3; do
 done
 
 # Require these settings from the VPS .env, not from an inherited shell variable.
-unset SKAI_IMAGE_PREFIX SKAI_IMAGE_TAG TRAEFIK_ACME_EMAIL DOZZLE_TOKEN
+unset SKAI_IMAGE_PREFIX SKAI_IMAGE_TAG TRAEFIK_ACME_EMAIL DOZZLE_TOKEN SKAI_DEMO_CHAT_ARCHIVE
 
 docker_cli=(docker)
 if [[ -f deploy/.watchtower-docker/config.json ]]; then
@@ -48,7 +48,7 @@ errors = []
 if "admin" in services and len(services["admin"].get("environment", {}).get("NUXT_ADMIN_PASSWORD") or "") < 12:
     errors.append("Set NUXT_ADMIN_PASSWORD (at least 12 characters) in admin/.env.")
 admin = services.get("admin", {}).get("environment", {})
-if admin.get("SKAI_VIEW_CONVERSATIONS") == "1":
+if admin.get("SKAI_VIEW_DEMO_CONVERSATIONS", admin.get("SKAI_DEMO_CHAT_ARCHIVE")) != "1" and admin.get("SKAI_VIEW_CONVERSATIONS") == "1":
     try:
         networks = (admin.get("SKAI_STAFF_NETWORKS") or "").split(",")
         if any("/" not in value or ipaddress.ip_network(value.strip(), strict=False).prefixlen == 0 for value in networks):

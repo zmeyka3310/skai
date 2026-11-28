@@ -22,6 +22,8 @@ ENV NODE_ENV=production \
 
 USER root
 RUN install -d -m 0700 -o bun -g bun /var/lib/skai/sessions
+# The bun and node container users share UID/GID 1000 for this volume.
+RUN install -d -m 0700 -o bun -g bun /var/lib/skai/demo-conversations
 COPY --from=build /repo/middleware/.output/ ./.output/
 
 USER bun

@@ -129,7 +129,7 @@ onUnmounted(() => { clearInterval(timer); activeRequest?.abort() })
       </header>
       <template v-if="view === 'conversations'">
         <ConversationPanel v-if="conversationsEnabled" @expired="expire" />
-        <UiCard v-else class="panel muted">Архив недоступен. Требуется включённый архив и подключение из сети сотрудников.</UiCard>
+        <UiCard v-else class="panel muted">Архив недоступен. Обратитесь к администратору стенда.</UiCard>
       </template>
       <template v-else>
         <p v-if="loadError" class="notice" role="alert">{{ data ? 'Не удалось обновить данные' : 'Данные недоступны' }}</p>
