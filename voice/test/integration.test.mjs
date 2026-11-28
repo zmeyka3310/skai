@@ -15,6 +15,19 @@ const pb = 'application/x-protobuf';
 const string = (text) => Buffer.concat([Buffer.from([0x0a, Buffer.byteLength(text)]), Buffer.from(text)]);
 const pcm = Uint8Array.of(0xff, 0xfb, 0x90, 0x64);
 
+test('120 seconds of PCM pass through both relays; excess declared length fails before playback', async t => {
+  const { open, turn, speech, behavior } = await harness(t);
+  const id = await open();
+  const size = 120 * 24000 * 2;
+  behavior.stream = res => res.end(Buffer.alloc(size));
+  const getAudio = async () => speech(id, (await (await turn(id)).json()).replyId);
+  const full = await getAudio();
+  assert.equal(full.status, 200);
+  assert.equal((await full.arrayBuffer()).byteLength, size);
+  behavior.stream = res => res.end(Buffer.alloc(size + 2));
+  assert.equal((await getAudio()).status, 502);
+});
+
 async function listen(t, server, port = 0) {
   server.listen(port, '127.0.0.1');
   t.after(() => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }));

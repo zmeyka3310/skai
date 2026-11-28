@@ -2,3 +2,7 @@
 !service.mjs
 !http.mjs
 !wav.mjs
+!demo/
+demo/**
+!demo/public/
+!demo/public/speech-limits.mjs

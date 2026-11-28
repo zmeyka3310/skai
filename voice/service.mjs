@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { abortOnClose, fail, HttpError, json, mime, readRequest, readResponse, requireMime, streamPcm } from './http.mjs';
 import { isWav, maxWav } from './wav.mjs';
+import { fitsSpeech, speechTimeoutMs } from './demo/public/speech-limits.mjs';
 
 const openRouter = 'https://openrouter.ai/api/v1';
 const maxTextBytes = 6000;
@@ -47,11 +48,11 @@ export function voiceServer({ key, base = openRouter, fetcher = fetch }) {
       try { value = JSON.parse(await readRequest(req, 12_000)); }
       catch (error) { throw error instanceof HttpError ? error : new HttpError(400); }
       const text = typeof value?.text === 'string' ? value.text.trim() : '';
-      if (!text || Buffer.byteLength(text) > maxTextBytes) throw new HttpError(400);
+      if (!text || !fitsSpeech(text)) throw new HttpError(400);
       const response = await call('/audio/speech', {
         model: 'google/gemini-3.8-flash-tts', input: text, voice: 'Fenrir', instructions: 'feminine, empathetic, professional',
         response_format: 'pcm', output_delivery: 'stream',
-      }, 45_000);
+      }, speechTimeoutMs);
       await streamPcm(response, res, closed);
     } catch (error) {
       fail(res, error);

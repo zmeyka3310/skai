@@ -24,6 +24,8 @@ The demo rejects cross-origin requests and expires call state after 20 minutes. 
 
 ## Standalone container and checks
 
+Each spoken reply supports up to 120 seconds of 24 kHz mono PCM (5,760,000 bytes). Before synthesis the adapter accepts at most 1,200 Unicode code points and 6,000 UTF-8 bytes of spoken text, budgeting ten characters per second. Actual speaking rate varies; the audio duration cap is authoritative. Network and playback deadlines include additional time for synthesis startup.
+
 Build the voice service separately with `docker build -t skai-voice ./voice`. Run it on a trusted private network only, with `OPENROUTER_API_KEY_FILE` pointing to a mounted secret (or `OPENROUTER_API_KEY` supplied at runtime). Do not publish its endpoints to the internet. It has no browser or middleware dependency. The demo stack uses a dedicated bridge with outbound connectivity; neither container joins a production ingress network.
 
 After installing the demo's locked dependencies (`npm ci --prefix voice/demo`), run `node --test voice/test/*.test.mjs`. The tests use only loopback stubs and synthetic fixtures, with no credentials or internet. A live preflight is the scripted call above, performed explicitly with a valid key and fake details. Check the ready/thinking/speaking states, type of reply, and interruption on headset and speakers; check the OpenRouter dashboard for usage without sharing any secrets. If the demo needs to be run without sending data upstream, use the offline tests, not the live screen.
