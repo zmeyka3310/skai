@@ -795,8 +795,11 @@ const server = createServer(async (request, response) => {
         return response.writeHead(400).end();
       }
       if (media && category === "VOICE") return response.writeHead(409).end();
+      // middleware marks a call with `x-skai-channel: voice`; categories stay in the message,
+      // so the header is what actually routes the turn to the voice flow.
+      const channel = request.headers["x-skai-channel"] === "voice" ? "voice" : "chat";
       const tools = [];
-      if (category === "VOICE") {
+      if (channel === "voice" || category === "VOICE") {
         let demoReply = "";
         let status;
         try {
@@ -820,8 +823,8 @@ const server = createServer(async (request, response) => {
         if (status !== 200) return response.writeHead(status).end();
         return protobuf(response, 200, encodeIngressMessage({ text: demoReply, client: false }));
       }
-      const reportingChannel = request.headers["x-skai-channel"] === "voice" ? "voice" : "chat";
-      const result = await serialTurn(`chat:${dshMessage.uid}`, () => trackDialogue(byUid(dshMessage.uid), "chat", text, category, () => handleMessage({
+      const reportingChannel = channel;
+      const result = await serialTurn(`chat:${dshMessage.uid}`, () => trackDialogue(byUid(dshMessage.uid), channel, text, category, () => handleMessage({
         uid: dshMessage.uid.toString(),
         category,
         text,
