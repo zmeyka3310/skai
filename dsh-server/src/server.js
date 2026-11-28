@@ -63,7 +63,7 @@ const isBareGreeting = (text) =>
   GREETING_RE.test(text) && text.replace(/[^\p{L}\s]/gu, "").trim().split(/\s+/).filter(Boolean).length <= 3;
 const CLOSING = "Готово. Если понадобится — я здесь.";
 const VOICE_GREETING =
-  "Привет! Я ИИ-ассистент Скай, помогу решить твою проблему, а если не получится — позову человека. Расскажи, что случилось?";
+  "Привет! Я ИИ-ассистент Скай, помогу решить твою проблему, а если не получится — позову человека. Расскажи, пожалуйста, подробнее: что именно не работает и как давно?";
 const VOICE_HANDOFF_ASK =
   "Опиши, пожалуйста, свою проблему максимально подробно, чтобы я мог позвать человека из правильного отдела.";
 // For now a handoff ends the call: the demo just hangs up instead of transferring.
