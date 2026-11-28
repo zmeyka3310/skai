@@ -1,4 +1,20 @@
 services:
+  frontend:
+    build: ./client
+    networks: [ingress]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${TRAEFIK_NETWORK:-traefik}"
+      traefik.http.routers.skai-frontend.rule: 'Host(`${SKAI_DOMAIN:-skai.example.invalid}`) && (Path(`/`) || Path(`/inject.js`))'
+      traefik.http.routers.skai-frontend.entrypoints: "${TRAEFIK_HTTPS_ENTRYPOINT:-websecure}"
+      traefik.http.routers.skai-frontend.tls: "true"
+      traefik.http.routers.skai-frontend.tls.certresolver: "${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      traefik.http.services.skai-frontend.loadbalancer.server.port: "8080"
+
   middleware:
     # The middleware build reads entities.proto from the repository root.
     build:

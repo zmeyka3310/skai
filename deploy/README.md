@@ -1,6 +1,6 @@
 # VPS deployment: GHCR + Watchtower
 
-On pushes to `main` (or manual runs on `main`), GitHub Actions tests middleware and admin, then builds and publishes the `-middleware`, `-dsh`, and `-admin` images in parallel for Linux `amd64` and `arm64`, with the full commit SHA as the build tag. A separate job updates `latest` only after all images publish. Set `SKAI_PROMOTE_DEPLOY=true` to also update the rolling `deploy` tags used by Watchtower. Validate the real DSH runtime on staging before enabling promotion.
+On pushes to `main` (or manual runs on `main`), GitHub Actions tests middleware, admin, and the chat frontend, then builds and publishes the `-middleware`, `-dsh`, `-admin`, and `-frontend` images in parallel for Linux `amd64` and `arm64`, with the full commit SHA as the build tag. A separate job updates `latest` only after all images publish. Set `SKAI_PROMOTE_DEPLOY=true` to also update the rolling `deploy` tags used by Watchtower. Validate the real DSH runtime on staging before enabling promotion.
 
 ## First deploy
 
@@ -16,10 +16,12 @@ On the VPS, install Docker Engine with the current Compose v2 plugin. Point the 
 
 ```sh
 docker --config "$PWD/deploy/.watchtower-docker" compose -f compose.yml -f compose.prod.yml up -d --no-build --pull always
+curl --fail --silent --show-error --output /dev/null https://skai.hudalla.dev/
+curl --fail --silent --show-error --output /dev/null https://skai.hudalla.dev/inject.js
 curl --fail --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://skai.hudalla.dev/api/whoami
 ```
 
-The smoke check should print `204`. If the certificate isn't ready yet, check `docker compose -f compose.yml -f compose.prod.yml logs traefik` and retry. The app API is routed under `/api`; this stack does not serve a frontend at `/`. Dsh is reachable by middleware at `http://dsh:8099`, with outbound internet access and no host port or Traefik route. Named volumes preserve middleware sessions and the ACME account and certificates across container replacement.
+The API smoke check should print `204`. If the certificate isn't ready yet, check `docker compose -f compose.yml -f compose.prod.yml logs traefik` and retry. Open `https://skai.hudalla.dev/` to use the live chat widget. Traefik routes `/` and `/inject.js` to Nginx and `/api` to middleware on the same origin. Dsh is reachable by middleware at `http://dsh:8099`, with outbound internet access and no host port or Traefik route. Named volumes preserve middleware sessions and the ACME account and certificates across container replacement. Before applying the updated Compose files, make sure the `-frontend` image exists for the selected `SKAI_IMAGE_TAG`.
 
 ### Admin dashboard
 
@@ -41,7 +43,7 @@ Before running production Compose, generate a random token with `openssl rand -h
 
 Dozzle has no published port and only joins a private network shared with Traefik. Its UI is filtered to the Skai Compose project, and container actions and shell access are disabled. The token is visible to Docker administrators through the Traefik routing label; avoid sharing rendered Compose output. A read-only Docker socket mount does not restrict which API calls the socket accepts, so keep the container and Docker host trusted. To rotate the token, edit `.env` and reapply production Compose.
 
-Once the app runs on the `deploy` tags, enable the optional `autoupdate` profile. Without it, the first-deploy command starts Traefik, middleware, Dsh and Dozzle, but not Watchtower.
+Once the app runs on the `deploy` tags, enable the optional `autoupdate` profile. Without it, the first-deploy command starts Traefik, frontend, middleware, Dsh and Dozzle, but not Watchtower.
 
 If you already started the old standalone `skai-watchtower` Compose project, run `down` with its original Compose file before enabling this profile to avoid running two updaters.
 
@@ -55,6 +57,8 @@ Watchtower polls every five minutes and updates only opted-in Skai containers. I
 ## Rollback and removal
 
 Stop Watchtower with `docker compose -f compose.yml -f compose.prod.yml --profile autoupdate stop watchtower`. Omitting the profile from a later `up` does not stop an already-running Watchtower. Set `SKAI_IMAGE_TAG` in the root `.env` to the previous known-good commit SHA and rerun the app deploy and smoke check. Return to `deploy` and enable the profile again only when ready to resume updates. To remove the stack, run `docker compose -f compose.yml -f compose.prod.yml --profile autoupdate down`; don't use `down -v` unless you intend to delete sessions and ACME state.
+
+If rolling back to before the frontend image existed, run `docker compose -f compose.yml -f compose.prod.yml stop frontend` with the current files, then use both Compose files from the older release along with its SHA. The frontend smoke checks do not apply to those releases.
 
 ## Update the VPS checkout
 
