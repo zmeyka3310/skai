@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import protobuf from 'protobufjs';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { aggregate } from '../../admin/server/utils/insights.mjs';
@@ -295,8 +296,17 @@ test('browser voice marker changes admin metrics and archives, not the reply pat
   const dshPort = await listen();
   const portForDsh = dshPort.server.address().port;
   await close(dshPort.server);
+  const bin = join(dir, 'fake-dsh');
+  await writeFile(bin, `#!/bin/sh\nexec '${process.execPath}' '${fileURLToPath(new URL('../../admin/test/fake-dsh.mjs', import.meta.url))}'\n`, { mode: 0o700 });
+  const classifier = await listen(async (req, res) => {
+    const { state } = JSON.parse(await readBody(req));
+    const choice = JSON.parse(state).at(-1).endsWith('off-topic') ? 'ABUSE' : 'TECH_SUPPORT';
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ answers: { category: { type: 'choice', choice } } }));
+  });
+  t.after(() => close(classifier.server));
   const dsh = start(process.execPath, '../../dsh-server/src/server.js', {
-    PORT: String(portForDsh), SKAI_VAR_DIR: dir, SKAI_DSH_HOME: dir, AGENT_CWD: dir, DSH_BIN: join(dir, 'no-runtime'), SKAI_ANALYTICS_DIR: analytics,
+    PORT: String(portForDsh), SKAI_VAR_DIR: dir, SKAI_DSH_HOME: dir, AGENT_CWD: dir, DSH_BIN: bin, SKAI_ANALYTICS_DIR: analytics,
   });
   const dshBase = await new Promise((resolve, reject) => {
     let output = '';
@@ -314,6 +324,7 @@ test('browser voice marker changes admin metrics and archives, not the reply pat
   const app = start('bun', '../.output/server/index.mjs', {
     PATH: process.env.PATH, NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port), MIDDLEWARE_SESSION_DIR: join(dir, 'sessions'),
     DSH_BASE_URL: dshBase, SKAI_DEMO_CHAT_ARCHIVE: '1', SKAI_DEMO_CONVERSATIONS_DIR: archive,
+    OPENROUTER_API_KEY: 'fixture', OPENROUTER_DECISIONS_URL: `${classifier.url}/decisions`,
   });
   let ready = false;
   for (let i = 0; i < 100 && app.exitCode === null; i++) {
@@ -341,4 +352,19 @@ test('browser voice marker changes admin metrics and archives, not the reply pat
   assert.equal(dashboard.dialogueActivity.reduce((sum, row) => sum + row.voice, 0), 1);
   assert.equal(dashboard.dialogueActivity.reduce((sum, row) => sum + row.chat, 0), 1);
   assert.deepEqual((await readdir(archive)).sort().map((name) => name.split('-')[0]), ['chat', 'voice']);
+
+  const cookie = (await fetch(`${base}/whoami`)).headers.get('set-cookie').split(';')[0];
+  const submit = text => fetch(`${base}/sendMessage`, { method: 'POST', headers: { cookie, 'content-type': pb }, body: encode('IngressMessage', { text, client: true }) });
+  const db = new DatabaseSync(join(dir, 'crm/requests.sqlite'), { readOnly: true });
+  try {
+    const offer = async () => assert.match(decode('IngressMessage', Buffer.from(await (await submit('TEST_VISIT')).arrayBuffer())).text, /Подтверждаете/);
+    const count = () => db.prepare('SELECT count(*) AS n FROM requests').get().n;
+    await offer();
+    assert.equal((await submit('off-topic')).status, 422);
+    assert.equal((await submit('Да')).status, 200);
+    assert.equal(count(), 0);
+    await offer();
+    assert.equal((await submit('Да')).status, 200);
+    assert.equal(count(), 1);
+  } finally { db.close(); }
 });

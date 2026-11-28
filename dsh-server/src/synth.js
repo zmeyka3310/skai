@@ -20,14 +20,10 @@ const streetCore = (street) => streetNorm(street).replace(TYPE_WORDS, " ").repla
 const findHouse = (street, house) => {
   const number = String(house).trim().toLowerCase();
   const core = streetCore(street);
-  for (const [houseKey, entry] of HOUSES) {
-    if (entry.house.toLowerCase() !== number && String(entry.house) !== String(house).trim()) continue;
-    const canonical = streetCore(entry.street);
-    if (canonical === core || canonical.startsWith(`${core} `) || core.startsWith(`${canonical} `)) {
-      return { key: houseKey, entry };
-    }
-  }
-  return null;
+  const types = value => (streetNorm(value).match(TYPE_WORDS) ?? []).map(word => word.trim()).join(' ');
+  const requestedType = types(street);
+  const matches = [...HOUSES].filter(([, entry]) => entry.house.toLowerCase() === number && streetCore(entry.street) === core && (!requestedType || requestedType === types(entry.street)));
+  return matches.length === 1 ? { key: matches[0][0], entry: matches[0][1] } : null;
 };
 
 const HOUSE_LIST = [
@@ -108,7 +104,7 @@ export function clearOutage({ address_key } = {}) {
   return before - outages.length;
 }
 
-const ref = (street, house) => `addr_${Buffer.from(key(street, house)).toString("base64url").slice(0, 12)}`;
+const ref = (street, house) => `addr_${Buffer.from(key(street, house)).toString("base64url")}`;
 const byRef = (addressRef) => [...HOUSES.entries()].find(([k]) => ref(...k.split("|")) === addressRef);
 export function uniqueBuildingKey(addressRef) {
   const matches = [...HOUSES.keys()].filter(k => ref(...k.split("|")) === addressRef);
@@ -120,7 +116,7 @@ export function lookupAddress({ street, house, apartment }) {
   const k = found?.key ?? key(street, house);
   const houseInfo = found?.entry;
   const outage = houseInfo ? activeOutage(k) : null;
-  if (!houseInfo) return { known: false, address_ref: ref(street, house), street, house, apartment: apartment ?? null };
+  if (!houseInfo) return { known: false, address_ref: null, street, house, apartment: apartment ?? null };
   const tariffs = TARIFFS.filter((t) => houseInfo.status === "connected" && t.technology === houseInfo.technology && t.mbps <= houseInfo.max_mbps);
   return {
     known: true,
@@ -166,27 +162,5 @@ export function billing() {
       { title: "Детализация", url: "https://lk.skynet.example/details" },
       { title: "Квитанции", url: "https://lk.skynet.example/receipts" },
     ],
-  };
-}
-
-const VISIT_WINDOWS = [
-  { id: "w1", date: "2026-11-28", from: "10:00", to: "12:00" },
-  { id: "w2", date: "2026-11-28", from: "15:00", to: "17:00" },
-  { id: "w3", date: "2026-11-30", from: "12:00", to: "14:00" },
-];
-
-export function visitWindows() {
-  return { windows: VISIT_WINDOWS, note: "выезд мастера по Санкт-Петербургу, окно 2 часа" };
-}
-
-export function bookVisit({ address_ref, window_id, comment }) {
-  const window = VISIT_WINDOWS.find((item) => item.id === window_id);
-  if (!window) return { error: "unknown_window", windows: VISIT_WINDOWS };
-  return {
-    visit_id: `visit_${Date.now().toString(36)}`,
-    status: "booked",
-    address_ref,
-    window,
-    comment: comment ?? null,
   };
 }

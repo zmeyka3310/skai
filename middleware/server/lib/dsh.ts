@@ -10,6 +10,7 @@ interface SendMessage {
   category: Exclude<Category, 'ABUSE'>;
   uid: string;
   channel?: 'chat' | 'voice';
+  turn?: { current: string; previous?: string };
 }
 
 async function requestDsh(path: 'history' | 'sendMessage', uid: string, debug: Debug, body?: SendMessage) {
@@ -39,6 +40,10 @@ async function requestDsh(path: 'history' | 'sendMessage', uid: string, debug: D
   const headers: Record<string, string> = { accept: protobufContentType };
   if (body) headers['content-type'] = protobufContentType;
   if (body?.channel === 'voice') headers['x-skai-channel'] = 'voice';
+  if (body?.turn) {
+    headers['x-skai-turn'] = body.turn.current;
+    if (body.turn.previous) headers['x-skai-previous-turn'] = body.turn.previous;
+  }
   if (serviceToken) headers.authorization = `Bearer ${serviceToken}`;
   const started = performance.now();
   debug('dsh.start', { operation: path, timeoutMs: timeout });

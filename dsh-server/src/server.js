@@ -19,7 +19,6 @@ import { Decider } from "./decider.js";
 import { DshRuntime } from "./dsh.js";
 import {
   billing,
-  bookVisit,
   buildingKey,
   clearOutage,
   listOutages,
@@ -30,8 +29,8 @@ import {
   saveOutages,
   setOutage,
   uniqueBuildingKey,
-  visitWindows,
 } from "./synth.js";
+import { requestRegister } from "./requests.js";
 import {
   listPotentials,
   listSignals,
@@ -56,6 +55,7 @@ const HOST = process.env.HOST ?? "127.0.0.1";
 const DSH_HOME = process.env.SKAI_DSH_HOME ?? join(ROOT, "var", "dsh-home");
 const AGENT_CWD = process.env.AGENT_CWD ?? join(ROOT, "var", "agent-workspace");
 const VAR = process.env.SKAI_VAR_DIR ?? join(ROOT, "var");
+const requests = requestRegister(process.env.SKAI_CRM_DIR ?? join(VAR, "crm"));
 const OUTAGES_FILE = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "outages.json");
 const SIGNALS_FILE = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "signals.json");
 const SKYNET_OUTBOX = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "skynet-outbox.jsonl");
@@ -87,7 +87,7 @@ const BODY_LIMIT = 25 * 1024 * 1024;
 const BOOT = Date.now().toString(36);
 
 const AGENT_CATEGORIES = new Set(["SALES", "TECH_SUPPORT", "BILLING"]);
-const VOICE_HUMAN_RE = /(человек|оператор|специалист|живой|позов|соедин)/iu;
+const VOICE_HUMAN_RE = /(человек|оператор|живой|(?:позов|соедин).*(?:поддержк|сотрудник)|поговорить со специалистом)/iu;
 const VOICE_END_RE = /(до свидания|всего доброго|пока|закончим|всё, спасибо)/iu;
 const GREETING_RE = /^\s*(привет\p{L}*|здравствуй(те)?|добр\p{L}+ (утр\p{L}*|день|дня|вечер\p{L}*)|хай|hello|hi)(?!\p{L})/iu;
 
@@ -123,8 +123,10 @@ async function serialTurn(key, run) {
   finally { if (pendingTurns.get(key) === task) pendingTurns.delete(key); }
 }
 
-async function trackDialogue(session, channel, text, category, run, tools, reportingChannel = channel) {
+async function trackDialogue(session, channel, text, category, run, tools, reportingChannel = channel, turnHeaders = {}) {
   const now = Date.now();
+  const pending = session.pendingRequest;
+  delete session.pendingRequest;
   if (!session.dialogue || now - session.dialogue.last >= dialogueGap) {
     session.dialogue = { id: randomUUID(), outcome: "unknown", pendingReport: false, reported: false, last: now };
   }
@@ -132,12 +134,23 @@ async function trackDialogue(session, channel, text, category, run, tools, repor
   dialogue.last = now;
   if (!dialogue.reported && (channel === "voice" || category === "TECH_SUPPORT") && looksLikeProblem(text)) dialogue.pendingReport = true;
   if (dialogue.pendingReport) dialogue.reportAddress = updateReportAddress(dialogue.reportAddress, text);
-  return analyticsTurn.run({ dialogue, channel, reportingChannel, tools }, async () => {
+  const context = { dialogue, channel, reportingChannel, tools };
+  return analyticsTurn.run(context, async () => {
     try {
-      const turn = await run();
+      const consecutive = pending?.sourceTurn === turnHeaders['x-skai-previous-turn'];
+      const confirmed = pending && consecutive && category !== 'ABUSE' && category !== 'HUMAN' && /^(?:да(?:[, ]+подтверждаю)?|подтверждаю)[.!\s]*$/iu.test(text.trim());
+      const turn = confirmed ? await confirmRequest(session, pending, now, text) : await run();
+      if (context.proposal && turn.status === 200) {
+        const { summary, ...proposal } = context.proposal;
+        session.pendingRequest = { ...proposal, sourceTurn: turnHeaders['x-skai-turn'], expires: Date.now() + 5 * 60_000 };
+        turn.body.text = summary;
+        const last = session.history.at(-1);
+        if (last && !last.client) last.text = summary;
+      }
       if (turn.status !== 200) return turn;
       const kind = turn.body.kind;
-      if (kind === "handoff") dialogue.outcome = "handoff";
+      if (kind === 'request_confirmed') dialogue.outcome = 'success';
+      else if (kind === "handoff") dialogue.outcome = "handoff";
       else if (dialogue.outcome !== "success" && dialogue.outcome !== "handoff" && (kind === "agent" || (kind === "canned" && turn.body.intent !== "smalltalk"))) {
         dialogue.outcome = turn.body.failed ? "failure" : "unknown";
       }
@@ -150,6 +163,24 @@ async function trackDialogue(session, channel, text, category, run, tools, repor
       throw error;
     }
   });
+}
+
+async function confirmRequest(session, pending, now, answer) {
+  const { action, payload, owner } = pending;
+  const result = now < pending.expires ? requests.write(action, payload, owner) : { error: 'expired' };
+  let text;
+  if (result.error) text = result.error === 'expired' ? 'Время подтверждения истекло. Давайте сверим детали ещё раз.' : 'Запись не сохранена. Давайте проверим доступные окна и детали ещё раз.';
+  else {
+    const { receipt } = result;
+    if (result.created && action === 'lead') await analytics.application('/v1/leads', { tariff_id: payload.tariff_id, address_ref: result.building });
+    if (result.created && action === 'book') await analytics.visit({ window: receipt.window, address_ref: result.building });
+    text = action === 'lead' ? `Демозаявка на подключение создана. Номер: ${receipt.id}.` : `Демовизит ${action === 'edit' ? 'изменён' : 'записан'}: ${receipt.window.date}, ${receipt.window.from}–${receipt.window.to} (МСК). Номер: ${receipt.visit_id}.`;
+  }
+  session.history.push({ text: answer, client: true }, { text, client: false });
+  // This turn bypassed the model. Supply the authoritative receipt on its next turn,
+  // so "перенеси мой визит" can refer to the actual ID even in the same SDK session.
+  session.requestReceipt = text;
+  return { status: 200, body: { kind: result.error ? 'request_failed' : 'request_confirmed', text } };
 }
 
 /** Session id carries the mode (`<boot>:<MODE>:<key>`); the mode itself never enters the message. */
@@ -165,15 +196,20 @@ async function askAgent({ key, mode, text, image, history }) {
     if (recap) prompt = `Контекст предыдущего разговора (не пересказывай его пользователю):\n${recap}\n\n${text}`;
   }
   startedAgentSessions.add(sessionId);
+  const session = byUid(key);
+  if (session.requestReceipt) prompt = `Результат подтверждения в предыдущем ходе: ${session.requestReceipt}\n\n${prompt}`;
   const context = analyticsTurn.getStore();
   const active = activeTools.get(sessionId) ?? new Set();
+  if (context) context.owner = String(key);
   const call = { context };
   active.add(call);
   activeTools.set(sessionId, active);
   try {
-    return await runtime.ask(sessionId, prompt, image, (name) => {
+    const result = await runtime.ask(sessionId, prompt, image, (name) => {
       if (context?.tools && context.tools.length < 24 && skaiTools.has(name)) context.tools.push(name);
     });
+    delete session.requestReceipt;
+    return result;
   }
   finally {
     active.delete(call);
@@ -186,11 +222,11 @@ const toolContext = (request, key) => {
   return active?.size === 1 ? active.values().next().value.context : null;
 };
 const skaiTools = new Set(["skai_lookup_address", "skai_list_tariffs", "skai_router", "skai_create_lead",
-  "skai_create_incident", "skai_visit_windows", "skai_book_visit", "skai_billing_links"]);
+  "skai_create_incident", "skai_visit_windows", "skai_book_visit", "skai_edit_visit", "skai_billing_links"]);
 const failedReply = (turn) => Boolean(turn.error || !turn.text?.trim() || ["error", "timeout", "cancelled", "aborted", "length", "max_tokens"].includes(turn.finishReason));
 const lastTurns = new Map(); // uid -> what the last turn decided (for the live console)
 let lastInbound = null; // the last turn that arrived through the middleware path
-const middlewareCookies = new Map(); // live uid -> token cookie set by the middleware
+const middlewareCookies = new Map(); // random console session -> middleware cookie
 const MIDDLEWARE_BASE = (process.env.MIDDLEWARE_BASE ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 
 const byUid = (uid) => {
@@ -368,7 +404,7 @@ async function handleVoice({ uid, text }) {
     if (!askedForDetails) {
       // First ask for a detailed description so the right department gets the ticket.
       session.history.push({ text: VOICE_HANDOFF_ASK, client: false });
-      await audit({ kind: "voice_handoff_ask", uid, text });
+      await audit({ kind: "voice_handoff_ask", uid });
       return { status: 200, body: { kind: "handoff_ask", text: VOICE_HANDOFF_ASK, channel: "voice" } };
     }
     // The description arrived: hand the call to a human with it.
@@ -377,7 +413,7 @@ async function handleVoice({ uid, text }) {
     await analytics.crm("voice");
     session.history.push({ text: VOICE_HANDOFF_DONE, client: false });
     session.closed = true;
-    await audit({ kind: "voice_handoff", uid, text });
+    await audit({ kind: "voice_handoff", uid });
     return { status: 200, body: { kind: "handoff", text: VOICE_HANDOFF_DONE, hangup: true, channel: "voice" } };
   }
   if (VOICE_END_RE.test(text)) {
@@ -454,15 +490,17 @@ const server = createServer(async (request, response) => {
     // which runs its own classifier and forwards the protobuf DshMessage back here.
     if (request.method === "POST" && url.pathname === "/v1/live/middleware") {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
-      const uid = String(payload.uid ?? "live-mw");
       const text = String(payload.text ?? "");
       try {
-        let cookie = middlewareCookies.get(uid);
+        const consoleSession = /(?:^|;\s*)skai_console=([\da-f-]{36})(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
+        let cookie = middlewareCookies.get(consoleSession);
         if (!cookie) {
           const whoami = await fetch(`${MIDDLEWARE_BASE}/whoami`, { redirect: "error" });
           cookie = (whoami.headers.getSetCookie?.() ?? []).map((value) => value.split(";")[0]).join("; ");
           if (!cookie) return json(response, 502, { kind: "error", error: "middleware_no_cookie" });
-          middlewareCookies.set(uid, cookie);
+          const sessionId = randomUUID();
+          middlewareCookies.set(sessionId, cookie);
+          response.setHeader('set-cookie', `skai_console=${sessionId}; HttpOnly; SameSite=Strict; Path=/v1/live/middleware`);
         }
         const startedAt = Date.now();
         const sent = await fetch(`${MIDDLEWARE_BASE}/sendMessage`, {
@@ -525,7 +563,7 @@ const server = createServer(async (request, response) => {
     }
     // Tool-facing synthetic data (the mode agents call these).
     if (request.method === "GET" && url.pathname === "/v1/facts/billing") return json(response, 200, billing());
-    if (request.method === "GET" && url.pathname === "/v1/visit/windows") return json(response, 200, visitWindows());
+    if (request.method === "GET" && url.pathname === "/v1/visit/windows") return json(response, 200, requests.windows());
     if (request.method === "GET" && url.pathname === "/v1/ops/outages") return json(response, 200, { outages: listOutages() });
     if (request.method === "GET" && ["/v1/ops/signals", "/v1/ops/potential-outages"].includes(url.pathname)) {
       if (!process.env.DSH_API_TOKEN || !authorized(request)) return json(response, 401, { error: "unauthorized" });
@@ -555,7 +593,7 @@ const server = createServer(async (request, response) => {
         const result = lookupAddress(args);
         const context = toolContext(request, args.session);
         const apartment = String(args.apartment ?? "").trim();
-        if (context?.dialogue.pendingReport && result.status === "connected" && matchesReportAddress(context.dialogue.reportAddress, result, apartment)) {
+        if (context?.dialogue?.pendingReport && result.status === "connected" && matchesReportAddress(context.dialogue.reportAddress, result, apartment)) {
           const { dialogue, channel } = context;
           const houseKey = buildingKey(result.street, result.house);
           if (stagedSignals) {
@@ -582,30 +620,24 @@ const server = createServer(async (request, response) => {
       if (kind === "router") return json(response, 200, routerVerdict(args));
       return json(response, 404, { error: "unknown_fact" });
     }
-    if (request.method === "POST" && url.pathname === "/v1/visit/book") {
-      const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
-      const address = uniqueBuildingKey(payload.address_ref);
-      if (!address) return json(response, 400, { error: "unknown_address_ref" });
-      const result = bookVisit(payload);
-      if (result.error) return json(response, 400, result);
-      await mkdir(VAR, { recursive: true });
-      await appendFile(join(VAR, "visits.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...result })}\n`);
+    if (request.method === "POST" && ["/v1/leads", "/v1/visit/book", "/v1/visit/edit"].includes(url.pathname)) {
       const context = toolContext(request, request.headers["x-skai-agent-session"]);
-      if (context) context.dialogue.outcome = "success";
-      await analytics.visit({ ...result, address_ref: address });
-      return json(response, 200, result);
+      if (!context) return json(response, 403, { error: "active_session_required" });
+      let payload;
+      try { payload = JSON.parse((await readBody(request)).toString("utf8")); }
+      catch { return json(response, 400, { error: "invalid_request" }); }
+      const action = url.pathname === "/v1/leads" ? "lead" : url.pathname === "/v1/visit/edit" ? "edit" : "book";
+      const result = requests.preview(action, payload, context.owner);
+      if (result.error) return json(response, result.error === "window_unavailable" ? 409 : 400, { error: result.error });
+      context.proposal = { action, payload, owner: context.owner, summary: result.summary };
+      return json(response, 200, { status: 'awaiting_confirmation' });
     }
-    if (request.method === "POST" && (url.pathname === "/v1/leads" || url.pathname === "/v1/incidents")) {
+    if (request.method === "POST" && url.pathname === "/v1/incidents") {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
       const address = uniqueBuildingKey(payload.address_ref);
-      if (url.pathname === "/v1/leads" && (!address || !listTariffs({ address_ref: payload.address_ref }).tariffs?.some(t => t.id === payload.tariff_id && t.available))) {
-        return json(response, 400, { error: "unavailable_tariff_or_address" });
-      }
-      const id = `${url.pathname.endsWith("leads") ? "lead" : "inc"}${Date.now().toString(36)}`;
+      const id = `inc${Date.now().toString(36)}`;
       await mkdir(VAR, { recursive: true });
       await appendFile(join(VAR, "applications.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), id, kind: url.pathname, ...payload })}\n`);
-      const context = toolContext(request, request.headers["x-skai-agent-session"]);
-      if (context && url.pathname === "/v1/leads") context.dialogue.outcome = "success";
       await analytics.application(url.pathname, { ...payload, address_ref: address });
       return json(response, 200, { id, status: "created", kind: url.pathname.slice(4) });
     }
@@ -662,7 +694,7 @@ const server = createServer(async (request, response) => {
         text,
         image: dshMessage.message.media?.toString("base64"),
         media: dshMessage.message.media,
-      }), tools, reportingChannel)).finally(() => {
+      }), tools, reportingChannel, request.headers)).finally(() => {
         if (tools.length && demoArchiveDir) response.setHeader("X-Skai-Tools", tools.join(","));
       });
       if (result.status !== 200) {

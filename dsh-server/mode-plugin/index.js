@@ -26,6 +26,16 @@ TECH_SUPPORT — техническая проблема. Уточни адре�
 согласия возьми рабочие окна, предложи их, и когда пользователь выберет окно — запиши визит и
 подтверди дату, время и номер визита.
 
+Для заявки и визита нужны имя клиента, телефон для обратной связи, проверенный дом и квартира.
+Возьми уже названные детали из диалога, уточни только недостающие; не придумывай контакты.
+Для подключения уточни выбранный доступный тариф; для визита — краткую причину и выбранное окно по Москве.
+Получив согласие на оформление и все детали, обязательно вызови skai_create_lead или
+skai_book_visit со всеми данными. Сервис сам покажет сводку для окончательного подтверждения.
+awaiting_confirmation — запись ещё не создана. При изменении спроси номер существующего визита, сверь изменения
+и вызови skai_edit_visit, не создавай новый визит. Для переноса сначала получи свободные окна.
+Только успешный результат инструмента означает запись: сообщи его номер и окно, если оно есть.
+При ошибке уточни нужное поле или предложи другое свободное окно. Это демозапись, не обещай реальный выезд.
+
 VOICE — голосовой звонок. Это телефонный разговор, а не чат: ты женщина-ассистент, о себе
 говори в женском роде («я проверила», «я подобрала», «я записала»). Отвечай чуть короче, чем в
 чате: 1–3 предложения, один вопрос за раз. Никаких списков, пунктов, нумерации, таблиц, markdown,
@@ -120,10 +130,23 @@ export async function apply(ctx, config) {
       headers: { "content-type": "application/json", "x-skai-agent-session": sessionOf(exec) },
       body: JSON.stringify(body),
     });
+    if ([400, 409].includes(response.status)) return response.json();
     if (!response.ok) throw new Error(`${path} -> ${response.status}`);
     return response.json();
   };
 
+  const clientFields = {
+    client_name: { type: "string", description: "Имя клиента для обращения." },
+    phone: { type: "string", description: "Подтверждённый телефон для связи с кодом страны, цифрами." },
+    address_ref: { type: "string", description: "Проверенный дом из skai_lookup_address." },
+    apartment: { type: "string", description: "Квартира, которую назвал клиент." },
+  };
+  const visitFields = {
+    ...clientFields,
+    window_id: { type: "string", description: "Выбранное клиентом окно из skai_visit_windows." },
+    reason: { type: "string", description: "Зачем нужен выезд, без контактных данных." },
+  };
+  const required = fields => Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, { ...field, required: true }]));
   const tools = [
     makeTool(
       "skai_lookup_address",
@@ -154,9 +177,8 @@ export async function apply(ctx, config) {
       "skai_create_lead",
       "Создать заявку на подключение. Вызывай только после явного подтверждения пользователя.",
       {
-        address_ref: { type: "string", required: true, description: "Идентификатор проверенного адреса." },
+        ...required(clientFields),
         tariff_id: { type: "string", required: true, description: "Выбранный тариф." },
-        contact: { type: "string", description: "Обезличенный контакт, если пользователь его дал." },
       },
       (args, exec) => post("/v1/leads", args, exec),
     ),
@@ -179,12 +201,13 @@ export async function apply(ctx, config) {
     makeTool(
       "skai_book_visit",
       "Записать визит специалиста на выбранное окно. Только после того, как пользователь выбрал окно.",
-      {
-        address_ref: { type: "string", required: true, description: "Идентификатор проверенного адреса." },
-        window_id: { type: "string", required: true, description: "Идентификатор окна из skai_visit_windows." },
-        comment: { type: "string", description: "Короткий комментарий к визиту без персональных данных." },
-      },
+      required(visitFields),
       (args, exec) => post("/v1/visit/book", args, exec),
+    ),
+    makeTool(
+      "skai_edit_visit", "Изменить подтверждённый будущий визит по его номеру. Передай только согласованные изменения; при смене дома укажи и квартиру.",
+      { visit_id: { type: "string", required: true, description: "Номер визита из подтверждения." }, ...visitFields },
+      (args, exec) => post("/v1/visit/edit", args, exec),
     ),
     makeTool(
       "skai_billing_links",

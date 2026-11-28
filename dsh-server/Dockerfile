@@ -18,7 +18,7 @@ COPY --chown=node:node mode-plugin/index.js mode-plugin/package.json mode-plugin
 COPY --chown=node:node scripts/bootstrap.mjs ./scripts/
 USER node
 RUN mkdir /app/analytics /app/state /app/conversations /app/demo-conversations \
-    && chmod 700 /app/conversations /app/demo-conversations
+    && mkdir -m 700 /app/crm && chmod 700 /app/conversations /app/demo-conversations
 RUN node scripts/bootstrap.mjs
 
 COPY --chown=node:node package.json ./
