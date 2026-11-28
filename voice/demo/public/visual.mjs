@@ -172,7 +172,7 @@ function compile(gl, type, source) {
   return shader;
 }
 
-function program(gl) {
+function program(gl, strip) {
   const prog = gl.createProgram();
   gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, vertex));
   gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, fragment));
@@ -189,7 +189,7 @@ function program(gl) {
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   for (const key of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,key,gl.LINEAR);
   for (const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,bins,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,bins,1,0,gl.RGBA,gl.UNSIGNED_BYTE,strip);
   const names = ['uRes', 'uTime', 'uVoice', 'uTravel', 'uScene', 'uReply'];
   return Object.fromEntries(names.map((name) => [name, gl.getUniformLocation(prog, name)]));
 }
@@ -216,6 +216,13 @@ export function visual(canvas) {
   let callerTravel = 0, agentTravel = 1;
   const weights = new Float32Array(scenes.length), strip = new Uint8Array(bins*4);
   let instrument;
+
+  function silence() {
+    for (let o=0;o<strip.length;o+=4) {
+      strip[o]=strip[o+2]=0; strip[o+1]=128; strip[o+3]=255;
+    }
+  }
+  silence();
 
   function uploadSound(channel, dt) {
     if (!channel && !instrument) return;
@@ -289,7 +296,7 @@ export function visual(canvas) {
   function init() {
     try {
       gl = canvas.getContext('webgl', { antialias: false, alpha: true, premultipliedAlpha: false, depth: false, powerPreference: 'low-power' });
-      uniforms = gl && program(gl);
+      uniforms = gl && program(gl,strip);
     } catch { uniforms = undefined; }
     schedule();
   }
@@ -322,6 +329,8 @@ export function visual(canvas) {
     detach() {
       mic = out = instrument = undefined;
       weights.fill(0); user = agent = 0;
+      silence();
+      if (uniforms && !gl.isContextLost()) gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,bins,1,gl.RGBA,gl.UNSIGNED_BYTE,strip);
     },
   };
 }
