@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { playPcm } from '../demo/public/audio.mjs';
+import { playMp3 } from '../demo/public/audio.mjs';
 import { Detector } from '../demo/public/detector.mjs';
 import { turns } from '../demo/public/turns.mjs';
 import { isWav, maxWav } from '../wav.mjs';
@@ -35,40 +35,29 @@ test('detector ignores silence, a brief bump and DC; retains pre-roll and caps a
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-test('PCM preserves split samples, waits on underrun, and cancels playback', { timeout: 2000 }, async () => {
-  const buffers = [], sources = [];
-  const ctx = {
-    currentTime: 0,
-    createBuffer(channels, length, rate) {
-      assert.equal(channels, 1); assert.equal(rate, 24000);
-      const data = new Float32Array(length); buffers.push(data);
-      return { duration: length / rate, getChannelData: () => data };
-    },
-    createBufferSource() {
-      const source = { connect() {}, start() {}, stop() { this.stopped = true; }, disconnect() {} };
-      sources.push(source); return source;
-    },
-  };
-  let feed;
-  const response = new Response(new ReadableStream({ start(controller) { feed = controller; } }));
-  const abort = new AbortController();
+test('playback forwards buffering and resumption events and removes its listeners', { timeout: 2000 }, async () => {
+  const { promise: started, resolve: start } = Promise.withResolvers();
+  class FakeAudio extends EventTarget {
+    currentTime = 0;
+    duration = 2;
+    play() { this.dispatchEvent(new Event('playing')); start(); return Promise.resolve(); }
+    pause() {}
+    load() {}
+    removeAttribute() {}
+  }
+  const audio = new FakeAudio();
   const states = [];
-  const finished = playPcm(ctx, response, abort.signal,
-    position => states.push(position().playedMs), () => states.push('waiting'), {});
-  feed.enqueue(Uint8Array.of(0));
-  const rest = new Uint8Array(4799); rest[0] = 0x80;
-  feed.enqueue(rest); await tick();
-  assert.equal(buffers[0][0], -1);
-  ctx.currentTime = .1; sources[0].onended();
-  ctx.currentTime = .8; feed.enqueue(new Uint8Array(4800)); await tick();
-  assert.deepEqual(states, [0, 'waiting', 100]);
-  ctx.currentTime = 1.5; feed.enqueue(new Uint8Array(4800)); await tick();
-  assert.deepEqual(states, [0, 'waiting', 100, 'waiting', 200]);
-  sources[1].onended(); // A late callback must not stop the resumed clip.
-  assert.deepEqual(states, [0, 'waiting', 100, 'waiting', 200]);
-  abort.abort();
-  await assert.rejects(finished, { name: 'AbortError' });
-  assert.equal(sources[2].stopped, true);
+  const finished = playMp3(audio, new Response(new Blob(['fixture'], { type: 'audio/mpeg' })), new AbortController().signal,
+    position => states.push(position().playedMs), () => states.push('waiting'));
+  await started;
+  audio.dispatchEvent(new Event('waiting'));
+  audio.currentTime = .75;
+  audio.dispatchEvent(new Event('playing'));
+  audio.dispatchEvent(new Event('ended'));
+  await finished;
+  audio.dispatchEvent(new Event('waiting'));
+  audio.dispatchEvent(new Event('playing'));
+  assert.deepEqual(states, [0, 'waiting', 750]);
 });
 
 test('buffering pauses the speaking state without losing the interruption position', async () => {

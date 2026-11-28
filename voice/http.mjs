@@ -1,4 +1,4 @@
-import { Readable, Transform } from 'node:stream';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 export const mime = (headers) => (headers?.split(';', 1)[0] ?? '').trim().toLowerCase();
@@ -59,21 +59,26 @@ export async function requireMime(response, ...types) {
   }
 }
 
-export async function streamPcm(response, res, signal) {
-  await requireMime(response, 'audio/pcm', 'application/octet-stream');
-  const max = 120 * 24_000 * 2;
-  const size = Number(response.headers.get('content-length'));
-  if (size > max || size % 2) {
-    await response.body.cancel();
-    throw new HttpError(502);
-  }
+export async function streamMp3(response, res, signal) {
+  await requireMime(response, 'audio/mpeg', 'audio/mp3');
+  const source = Readable.fromWeb(response.body, { signal });
+  const chunks = source.iterator({ destroyOnReturn: false });
+  const max = 4 * 1024 * 1024;
   let bytes = 0;
-  const limit = new Transform({ transform(chunk, _, next) {
-    bytes += chunk.length;
-    next(bytes > max ? new HttpError(502) : null, chunk);
-  }, flush(next) {
-    next(!bytes || bytes % 2 ? new HttpError(502) : null);
-  } });
-  res.writeHead(200, { 'Content-Type': 'audio/pcm' });
-  await pipeline(Readable.fromWeb(response.body), limit, res, { signal });
+  try {
+    const first = await chunks.next();
+    if (first.done || !first.value.length || first.value.length > max) throw new HttpError(502);
+    bytes = first.value.length;
+    res.writeHead(200, { 'Content-Type': 'audio/mpeg' });
+    await pipeline(async function* () {
+      yield first.value;
+      for await (const chunk of chunks) {
+        bytes += chunk.length;
+        if (bytes > max) throw new HttpError(502);
+        yield chunk;
+      }
+    }, res, { signal });
+  } finally {
+    source.destroy();
+  }
 }

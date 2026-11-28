@@ -1,7 +1,6 @@
-import { playPcm, waitCue } from './audio.mjs';
+import { playMp3, waitCue } from './audio.mjs';
 import { turns } from './turns.mjs';
 import { visual } from './visual.mjs';
-import { mascot } from './mascot.mjs';
 
 const demoUrl = (path) => new URL(path, import.meta.url);
 const $ = (id) => document.getElementById(id);
@@ -12,7 +11,6 @@ const labels = {
 };
 let current;
 const scene = visual($('field'));
-const cloud = mascot($('mascot'));
 const hints = {
   idle: $('hint').textContent, connecting: 'Разрешите доступ к микрофону, чтобы начать.',
   listening: 'Задайте вопрос о домашнем интернете.', recording: 'Сделайте паузу, когда закончите.',
@@ -31,9 +29,7 @@ function show(call, state) {
   if (state !== 'thinking') call?.waitCue?.stop();
   if (call) call.state = state;
   $('card').dataset.state = state;
-  $('card').dataset.muted = String(Boolean(call?.muted));
   scene.state(state);
-  cloud.state(state);
   $('hint').textContent = state === 'listening' && call?.muted ? 'Включите микрофон, чтобы продолжить.' : hints[state];
   $('status').textContent = state === 'listening' && call?.muted ? 'Микрофон выключен' : labels[state];
   $('start').hidden = state !== 'idle';
@@ -129,7 +125,9 @@ async function start() {
     muteOutput.gain.value = 0;
     const source = call.ctx.createMediaStreamSource(stream);
     source.connect(capture).connect(muteOutput).connect(call.ctx.destination);
-    call.output = scene.attach(call.ctx, source);
+    // Media elements can be bound to only one AudioContext in their lifetime.
+    call.audio = new Audio();
+    scene.attach(call.ctx, source, call.audio);
     const opened = await fetch(demoUrl('api/call'), { method: 'POST', signal: call.controller.signal });
     if (!opened.ok) throw httpError(opened.status);
     const { callId, expiresAt } = await opened.json();
@@ -170,7 +168,7 @@ async function start() {
       play: async (replyId, signal, onPlaying, onWaiting) => {
         const response = await api('api/speech', signal, { 'X-Reply-Id': replyId });
         if (!response.ok) throw httpError(response.status);
-        await playPcm(call.ctx, response, signal, onPlaying, onWaiting, call.output);
+        await playMp3(call.audio, response, signal, onPlaying, onWaiting);
       },
     });
     capture.port.onmessage = ({ data }) => {

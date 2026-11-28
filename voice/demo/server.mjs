@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import protobuf from 'protobufjs';
-import { abortOnClose, fail, HttpError, json, mime, readRequest, readResponse, requireMime, streamPcm } from '../http.mjs';
+import { abortOnClose, fail, HttpError, json, mime, readRequest, readResponse, requireMime, streamMp3 } from '../http.mjs';
 import { isWav, maxWav } from '../wav.mjs';
 
 const pb = 'application/x-protobuf';
@@ -16,21 +16,12 @@ const assets = new Map(await Promise.all([
   ['/', 'index.html', 'text/html; charset=utf-8'],
   ['/style.css', 'style.css', 'text/css; charset=utf-8'],
   ['/app.mjs', 'app.mjs', 'text/javascript; charset=utf-8'],
-  ['/mascot.mjs', 'mascot.mjs', 'text/javascript; charset=utf-8'],
   ['/visual.mjs', 'visual.mjs', 'text/javascript; charset=utf-8'],
   ['/capture.mjs', 'capture.mjs', 'text/javascript; charset=utf-8'],
   ['/audio.mjs', 'audio.mjs', 'text/javascript; charset=utf-8'],
   ['/detector.mjs', 'detector.mjs', 'text/javascript; charset=utf-8'],
   ['/turns.mjs', 'turns.mjs', 'text/javascript; charset=utf-8'],
 ].map(async ([path, name, type]) => [path, { type, body: await readFile(new URL(`./public/${name}`, import.meta.url)) }])));
-// Mascot artwork is optional; a missing clip must not take down the call UI.
-await Promise.all([
-  ['/lottie.js', './node_modules/lottie-web/build/player/lottie_light.min.js', 'text/javascript; charset=utf-8'],
-  ...['mascot', 'mascot-think', 'mascot-quiet'].map(name => [`/${name}.json`, `../../client/src/${name}.json`, 'application/json']),
-].map(async ([path, file, type]) => {
-  try { assets.set(path, { type, body: await readFile(new URL(file, import.meta.url)) }); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-}));
 
 function baseUrl(value, { publicTarget = false } = {}) {
   const url = new URL(value);
@@ -238,7 +229,7 @@ export function demoServer({ origin, basePath = '', middlewareUrl, voiceUrl, voi
         const audio = await request(`${voice}/speak`, {
           method: 'POST', headers: { ...voiceAuth, 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
         }, [signal], 50_000);
-        await streamPcm(audio, res, signal);
+        await streamMp3(audio, res, signal);
       } finally {
         call.speech = undefined;
       }

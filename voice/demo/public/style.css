@@ -29,58 +29,25 @@ main {
 .stage { display: grid; justify-items: center; text-align: center; width: 100%; }
 .emblem {
   position: relative; isolation: isolate;
-  --stage-height: clamp(13rem, 41svh, 27rem);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  width: min(100%, 64rem); height: var(--stage-height);
+  width: min(100%, 64rem); height: clamp(13rem, 41svh, 27rem);
   margin-bottom: clamp(.5rem, 2svh, 1.5rem);
 }
-.planet { position: relative; grid-area: 1 / 1; min-width: 0; min-height: 0; container-type: size; }
-.planet::before {
-  content: ''; position: absolute; inset: 50% auto auto 50%;
-  translate: -50% -50%; width: 52cqmin; aspect-ratio: 1;
-  border-radius: 50%; backdrop-filter: blur(10px);
-  mask-image: radial-gradient(circle, #000 72%, transparent 100%);
-}
-.gl [data-state]:not([data-state='idle']) .planet::before { width: 26cqmin; }
-html:not(.gl) .planet::before { width: min(67cqh, 75%); }
 .emblem::before {
   content: ''; position: absolute; z-index: -1; inset: -10% 0;
   background: radial-gradient(circle, #c2dca14d .65px, transparent 1px) center / 9px 9px;
   mask-image: radial-gradient(ellipse, transparent 24%, #0008 47%, transparent 70%);
 }
-#field { position: relative; display: block; width: 100%; height: 100%; opacity: 0; }
+#field { display: block; width: 100%; height: 100%; opacity: 0; }
 .gl #field { opacity: 1; }
 /* The fallback is painted before JS starts; motion preferences never hide the artwork. */
-html:not(.gl) .planet::after {
-  content: ''; position: absolute; width: min(67cqh, 75%); aspect-ratio: 1; inset: 50% auto auto 50%;
+html:not(.gl) .emblem::after {
+  content: ''; position: absolute; height: 67%; aspect-ratio: 1; inset: 50% auto auto 50%;
   transform: translate(-50%, -50%) rotate(-27deg); border-radius: 50%;
-  opacity: .5;
   background:
     radial-gradient(circle at 34% 24%, #fff9e475, transparent 24%),
     radial-gradient(circle at 35% 33%, transparent 38%, #0d251a8c 74%, #c6dbc1 96%),
     repeating-radial-gradient(ellipse at 6% 105%, transparent 0 5%, #e3ffc885 6%, #0b211740 6.8%, transparent 8%),
     conic-gradient(from 64deg at 40% 46%, #194e3d, #d7e6dc, #7ba77e, #24563a, #b2e86c, #446440, #194e3d);
-}
-.mascot {
-  position: absolute; z-index: -1;
-  left: calc(50% - min(15%, var(--stage-height) * .3)); top: 50%; translate: -50% -50%;
-  width: min(37%, var(--stage-height) * .72);
-  aspect-ratio: 1;
-  pointer-events: none;
-  filter: blur(4px);
-}
-.mascot [data-pose] { position: absolute; inset: 0; }
-.mascot svg { display: block; width: 100%; height: 100%; }
-[data-state='connecting'] .mascot { animation: cloud-float 1.4s ease-in-out infinite; }
-[data-state='listening']:not([data-muted='true']) .mascot { animation: cloud-float 3s ease-in-out infinite; }
-[data-state='recording'] .mascot { transform: translateY(-3%) scale(1.05); }
-[data-state='speaking'] .mascot { animation: cloud-speak .74s ease-in-out infinite; }
-@keyframes cloud-float { 50% { transform: translateY(-4%); } }
-@keyframes cloud-speak {
-  0%, 100% { transform: scale(1); }
-  36% { transform: translateY(-2.5%) scale(1.04, 1.08); }
-  68% { transform: translateY(1%) scale(1.025, .985); }
 }
 /* Stage lights stay behind the art, away from the reading surface. */
 .stage::before {
@@ -91,8 +58,8 @@ html:not(.gl) .planet::after {
 [data-state='listening'], [data-state='recording'] { --wash: #649d263b; }
 [data-state='thinking'] { --wash: #b64f163f; }
 [data-state='synthesizing'], [data-state='buffering'], [data-state='speaking'] { --wash: #407e8040; }
-html:not(.gl) [data-state='thinking'] .planet::after { filter: sepia(.85) saturate(1.8); }
-html:not(.gl) [data-state='speaking'] .planet::after { filter: hue-rotate(80deg) saturate(.6); }
+html:not(.gl) [data-state='thinking'] .emblem::after { filter: sepia(.85) saturate(1.8); }
+html:not(.gl) [data-state='speaking'] .emblem::after { filter: hue-rotate(80deg) saturate(.6); }
 .copy { max-width: 37rem; }
 #status { margin: 0; font-size: clamp(2.1rem, 5.1vw, 4rem); font-weight: 520; letter-spacing: -.052em; line-height: 1.12; text-wrap: balance; }
 .hint { margin: .8rem auto 0; max-width: 31rem; color: var(--muted); font-size: clamp(.96rem, 1.45vw, 1.075rem); line-height: 1.55; text-wrap: balance; }
@@ -127,12 +94,11 @@ kbd { padding: .15rem .34rem; border: 1px solid var(--line); border-radius: .3re
 @media (max-width: 27rem) { kbd { display: none; } }
 @media (max-height: 35rem) and (min-width: 40rem) {
   main { grid-template-columns: 1fr 1fr; align-content: center; align-items: center; column-gap: 1rem; }
-  .emblem { --stage-height: min(36svh, 12rem); }
+  .emblem { height: min(36svh, 12rem); }
   #status { font-size: 2.3rem; }
   .dock { max-width: 25rem; margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   button { transition: none; }
   button:hover:enabled { transform: none; }
-  #card .mascot { animation: none; transform: none; }
 }

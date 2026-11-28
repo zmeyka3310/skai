@@ -1,9 +1,9 @@
 # VOICE-DEMO-MASCOT — Skai on the voice stage
 
-- Status: awaiting external review; live TTS verification blocked by OpenRouter 402. Owner: current OpenCode session.
+- Status: awaiting external review. Owner: current OpenCode session.
 - Branch/worktree: `task/voice-demo-mascot` / `skai-voice-demo-mascot`.
 - Scope: this task folder, `voice/README.md`, `voice/demo/{Dockerfile,Dockerfile.dockerignore,package.json,package-lock.json,server.mjs,public/{app.mjs,audio.mjs,index.html,mascot.mjs,style.css,turns.mjs,visual.mjs}}`, and `voice/test/{audio,integration,mascot}.test.mjs`. Client mascot source files are read-only inputs.
-- Playback buffering must pause speaking animation and resume on `playing` without changing interruption metadata. Unavailable mascot files must not prevent the server from serving the call UI.
-- Keep the animated planet centered with a half-transparent core and a blurred backdrop. Skai sits slightly left behind it and is blurred by 4px. Keep state transitions and reduced motion.
-- TTS follow-up scope additionally includes `voice/{http,service}.mjs`. Restore Gemini 3.8 Flash TTS with Fenrir over OpenRouter. Stream bounded mono 24 kHz signed 16-bit little-endian PCM through both speech endpoints; keep bearer auth, transcription, interruption and playback state behavior. No automatic fallback to another model.
-- Acceptance: show the actual client cloud beside the planet. Reuse the client idle and thinking Lotties; use the quiet pose and companion motion to distinguish connecting, listening, recording, and speaking. Use the thinking Lottie for thinking and synthesis and reserve speaking motion for audible playback. Interruption, cut, mute, and hangup follow the existing voice state immediately. Honor reduced motion. If animation assets fail, the original illustration and call controls still work. Bundle and serve only local assets at both `/` and `/voice-demo/`; do not change call APIs, CSP, or the client widget.
+- Playback buffering must pause speaking animation and resume on `playing` without changing interruption metadata.
+- Match the blob and background in `17a8a4d`, including the opaque core and original framing. Preserve the current text, buttons, state transitions, and reduced-motion behavior.
+- TTS follow-up scope includes `voice/{http,service}.mjs`. Restore the voice immediately before the Gemini switch: Nadia on ByteDance Seed TTS 3.0 via OpenRouter, with incremental MP3 playback. Keep bearer auth, real transcription and agent replies, interruption, and playback states. Reject empty MP3 responses. No automatic fallback to another model.
+- Acceptance: remove the cloud, Lottie player, and mascot assets from the voice demo only. Keep the call controls, state-synced planet, reduced-motion fallback, and CSP. Do not change the client widget.

@@ -6,7 +6,6 @@
   <meta name="color-scheme" content="dark">
   <title>Звонок Скаю</title>
   <link rel="stylesheet" href="./style.css">
-  <script defer src="./lottie.js"></script>
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
@@ -14,14 +13,7 @@
     <span id="clock" hidden>00:00</span>
 
     <section class="stage">
-      <div class="emblem" aria-hidden="true">
-        <div id="mascot" class="mascot" hidden>
-          <div data-pose="idle" hidden></div>
-          <div data-pose="quiet" hidden></div>
-          <div data-pose="think" hidden></div>
-        </div>
-        <div class="planet"><canvas id="field"></canvas></div>
-      </div>
+      <div class="emblem" aria-hidden="true"><canvas id="field"></canvas></div>
       <div class="copy">
         <h1 id="status" role="status">Готов к звонку</h1>
         <p id="hint" class="hint">Спросите о домашнем интернете.</p>
