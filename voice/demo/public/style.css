@@ -28,11 +28,11 @@ main {
 .stage { display: grid; justify-items: center; text-align: center; width: 100%; }
 .emblem {
   position: relative; isolation: isolate;
-  width: min(100%, clamp(18rem, 49svh, 32rem)); aspect-ratio: 1.2;
+  width: min(100%, 64rem); height: clamp(13rem, 41svh, 27rem);
   margin-bottom: clamp(.5rem, 2svh, 1.5rem);
 }
 .emblem::before {
-  content: ''; position: absolute; z-index: -1; inset: -18% -32%;
+  content: ''; position: absolute; z-index: -1; inset: -10% 0;
   background: radial-gradient(circle, #d9c8ff4d .65px, transparent 1px) center / 9px 9px;
   mask-image: radial-gradient(ellipse, transparent 24%, #0008 47%, transparent 70%);
 }
@@ -40,7 +40,7 @@ main {
 .gl #field { opacity: 1; }
 /* The fallback is painted before JS starts; motion preferences never hide the artwork. */
 html:not(.gl) .emblem::after {
-  content: ''; position: absolute; width: 56%; aspect-ratio: 1; inset: 50% auto auto 50%;
+  content: ''; position: absolute; height: 67%; aspect-ratio: 1; inset: 50% auto auto 50%;
   transform: translate(-50%, -50%) rotate(-27deg); border-radius: 50%;
   background:
     radial-gradient(circle at 34% 24%, #fff9e475, transparent 24%),
@@ -48,6 +48,17 @@ html:not(.gl) .emblem::after {
     repeating-radial-gradient(ellipse at 6% 105%, transparent 0 5%, #b7fff885 6%, #11183340 6.8%, transparent 8%),
     conic-gradient(from 64deg at 40% 46%, #372963, #f2abb7, #885ccb, #334674, #83dcd6, #514381, #372963);
 }
+/* Stage lights stay behind the art, away from the reading surface. */
+.stage::before {
+  content: ''; position: absolute; z-index: -1; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 34%, var(--wash, transparent), transparent 57%);
+}
+[data-state='connecting'] { --wash: #6057c535; }
+[data-state='listening'], [data-state='recording'] { --wash: #007c7940; }
+[data-state='thinking'] { --wash: #b64f163f; }
+[data-state='synthesizing'], [data-state='speaking'] { --wash: #95376042; }
+html:not(.gl) [data-state='thinking'] .emblem::after { filter: sepia(.85) saturate(1.8); }
+html:not(.gl) [data-state='speaking'] .emblem::after { filter: hue-rotate(59deg); }
 .copy { max-width: 37rem; }
 #status { margin: 0; font-size: clamp(2.1rem, 5.1vw, 4rem); font-weight: 520; letter-spacing: -.052em; line-height: 1.12; text-wrap: balance; }
 .hint { margin: .8rem auto 0; max-width: 31rem; color: var(--muted); font-size: clamp(.96rem, 1.45vw, 1.075rem); line-height: 1.55; text-wrap: balance; }
@@ -82,7 +93,7 @@ footer { margin-top: clamp(1.8rem, 4.5svh, 3.5rem); max-width: 32rem; font-size:
 @media (max-width: 27rem) { kbd { display: none; } }
 @media (max-height: 35rem) and (min-width: 40rem) {
   main { grid-template-columns: 1fr 1fr; align-content: center; align-items: center; column-gap: 1rem; }
-  .emblem { width: min(100%, 45svh); }
+  .emblem { height: min(36svh, 12rem); }
   #status { font-size: 2.3rem; }
   .dock { max-width: 25rem; margin: 0; }
 }
