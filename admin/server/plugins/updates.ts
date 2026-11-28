@@ -1,5 +1,5 @@
-import { adminSecureCookie } from '../utils/admin-auth'
-import { resumeInsightsWatcher, watchInsights } from '../utils/insights-watcher'
+import { adminSecureCookie, conversationArchiveDir } from '../utils/admin-auth'
+import { isConversationFile, isInsightsFile, watchDirectory } from '../utils/insights-watcher'
 import { cookieName, sessions } from '../utils/sessions.mjs'
 
 // Read the cookie without trusting query parameters or forwarded headers.
@@ -25,9 +25,11 @@ const updates = defineWebSocketHandler({
       }
       try { peer.send(signal) } catch { peer.close() }
     }
-    const stop = watchInsights(() => send('insights-changed'))
-    const timer = setInterval(() => { resumeInsightsWatcher(); send('heartbeat') }, 20_000)
-    peer.context.cleanup = () => { stop(); clearInterval(timer) }
+    const archive = conversationArchiveDir(peer.remoteAddress, peer.request.headers.get('x-real-ip') ?? undefined)
+    const insights = watchDirectory(process.env.NUXT_ANALYTICS_DIR, isInsightsFile, () => send('insights-changed'))
+    const conversations = watchDirectory(archive, isConversationFile, () => send('conversations-changed'))
+    const timer = setInterval(() => { insights?.resume(); conversations?.resume(); send('heartbeat') }, 20_000)
+    peer.context.cleanup = () => { insights?.stop(); conversations?.stop(); clearInterval(timer) }
     send('ready')
   },
   close(peer) { (peer.context.cleanup as (() => void) | undefined)?.() },

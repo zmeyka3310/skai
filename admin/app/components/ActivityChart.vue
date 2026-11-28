@@ -1,7 +1,6 @@
 <script setup lang="ts">
 const props = defineProps<{
-  rows: { at: string, chat: number, voice: number, leads: number }[]
-  range: string
+  rows: { at: string, chat: number, voice: number }[]
 }>()
 const focused = ref<number | null>(null)
 const series = computed(() => {
@@ -13,12 +12,13 @@ const series = computed(() => {
   const line = (key: 'chat' | 'voice') => rows.map((row, i) => `${i ? 'L' : 'M'}${x(i)},${y(row[key])}`).join(' ')
   return { x, y, chat: line('chat'), voice: line('voice'), ticks: [0, step, step * 2, step * 3, step * 4] }
 })
-const label = (at: string) => new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', ...(props.range === '24h' ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' }) }).format(new Date(at))
+const clock = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit' })
+const label = (at: string) => clock.format(new Date(at))
 </script>
 
 <template>
   <div class="activity-chart">
-    <svg viewBox="0 0 784 211" role="img" aria-label="График обращений в чате и по телефону за выбранный период">
+    <svg viewBox="0 0 784 211" role="img" aria-label="График обращений в чате и по телефону за последний час">
       <g v-for="tick in series.ticks" :key="tick">
         <line x1="49" x2="757" :y1="series.y(tick)" :y2="series.y(tick)" stroke="var(--line)" stroke-dasharray="3 5" />
         <text x="37" :y="series.y(tick) + 4" text-anchor="end">{{ tick }}</text>
