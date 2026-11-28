@@ -40,10 +40,10 @@ test('barge-in cuts playback synchronously and never replays a stale reply', asy
   const states = [];
   const errors = [];
   const flow = turns({
-    send: async (text) => { sent.push(text); return `reply-${text}`; },
+    send: async (text, marked) => { sent.push([text, marked]); return `reply-${text}`; },
     play: (id, signal, onPlaying) => {
       played.push([id, signal]);
-      onPlaying();
+      onPlaying(() => ({ playedMs: signal.aborted ? 0 : 1340, durationMs: 4200 }));
       return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
     },
     state: (state) => states.push(state), problem: (...args) => errors.push(args),
@@ -56,11 +56,32 @@ test('barge-in cuts playback synchronously and never replays a stale reply', asy
   assert.equal(states.at(-1), 'recording');
   flow.finish('interrupt');
   await tick();
-  assert.deepEqual(sent, ['first', 'interrupt']);
+  assert.deepEqual(sent, [['first', false], ['interrupt', { replyId: 'reply-first', playedMs: 1340, durationMs: 4200 }]]);
   assert.deepEqual(played.map(([id]) => id), ['reply-first', 'reply-interrupt']);
   assert.deepEqual(errors, []);
   flow.close();
   assert.equal(played[1][1].aborted, true);
+});
+
+test('speech cutoff survives an unclear turn; manual cutoff and synthesis alone do not mark turns', async () => {
+  const sent = [];
+  const flow = turns({
+    send: async (text, marked) => {
+      sent.push([text, Boolean(marked)]);
+      if (text === 'unclear') throw Object.assign(new Error(), { status: 204 });
+      return text;
+    },
+    play: (reply, signal, onPlaying) => {
+      if (reply !== 'synth') onPlaying();
+      return new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    }, state() {}, problem(error) { assert.equal(error.status, 204); },
+  });
+  for (const text of ['first', 'unclear', 'repeat', 'synth', 'follow-up']) {
+    if (text === 'synth') flow.cut();
+    flow.start(); flow.finish(text); await tick();
+  }
+  assert.deepEqual(sent, [['first', false], ['unclear', true], ['repeat', true], ['synth', false], ['follow-up', false]]);
+  flow.close();
 });
 
 test('speech during an in-flight chat send stays sequential and suppresses pre-interruption audio', async () => {

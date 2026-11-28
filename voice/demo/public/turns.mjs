@@ -6,12 +6,15 @@ export function turns({ send, play, state, problem }) {
   let capturing = false;
   let queued;
   let player;
+  let audible = false;
+  let speechInterrupted = false;
   let closed = false;
 
   function interrupt() {
     epoch++;
     player?.abort();
     player = undefined;
+    audible = false;
   }
 
   async function drain() {
@@ -22,7 +25,8 @@ export function turns({ send, play, state, problem }) {
     state(capturing ? 'recording' : 'thinking');
     let reply;
     try {
-      reply = await send(current.audio);
+      reply = await send(current.audio, speechInterrupted);
+      speechInterrupted = false;
     } catch (error) {
       if (!closed && current.epoch === epoch) problem(error, 'send');
     } finally {
@@ -39,14 +43,18 @@ export function turns({ send, play, state, problem }) {
     player = own;
     state('synthesizing');
     try {
-      await play(reply, own.signal, () => {
-        if (!own.signal.aborted) state('speaking');
+      await play(reply, own.signal, (position) => {
+        if (!own.signal.aborted) {
+          audible = () => ({ replyId: reply, ...position?.() });
+          state('speaking');
+        }
       });
     } catch (error) {
       if (!own.signal.aborted) problem(error, 'play');
     } finally {
       if (player === own) {
         player = undefined;
+        audible = false;
         state('listening');
       }
     }
@@ -55,6 +63,7 @@ export function turns({ send, play, state, problem }) {
   return {
     start() {
       if (closed) return;
+      if (audible) speechInterrupted = audible();
       capturing = true;
       queued = undefined;
       interrupt();
