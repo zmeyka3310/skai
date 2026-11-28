@@ -284,9 +284,9 @@ async function answer({ category, text, image, uid, state, channel = "chat" }) {
   const routeStarted = Date.now();
   try {
     route = await decider.route(category, state ?? text);
-  } catch (error) {
+  } catch {
     degraded = true;
-    process.stderr.write(`decider unavailable: ${error.message}\n`);
+    process.stderr.write("decider unavailable\n");
   }
 
   const routeMs = Date.now() - routeStarted;
@@ -482,8 +482,8 @@ async function finishInteraction({ uid, channel, mode, key }) {
         },
       },
     });
-  } catch (error) {
-    process.stderr.write(`interaction scoring unavailable: ${error.message}\n`);
+  } catch {
+    process.stderr.write("interaction scoring unavailable\n");
     return null;
   }
   const answer = decision.answers?.quality ?? {};
@@ -849,7 +849,7 @@ const server = createServer(async (request, response) => {
     }
     response.writeHead(404).end();
   } catch (error) {
-    process.stderr.write(`${error.stack ?? error}\n`);
+    process.stderr.write(process.env.SKAI_LIVE_CHAT_PHOTOS === "1" ? "DSH request failed\n" : `${error.stack ?? error}\n`);
     response.writeHead(500).end();
   }
 });
@@ -870,7 +870,7 @@ const desk = process.env.SKAI_INCIDENT_SOCKET && await listenIncidentDesk(proces
 server.listen(PORT, HOST, () => {
   process.stderr.write(`skai dsh-server on http://${HOST}:${PORT}\n`);
   // One runtime for every mode; warm it so the first turn does not pay profile + model-list startup.
-  runtime.start().catch((error) => process.stderr.write(`warm: ${error.message}\n`));
+  runtime.start().catch(() => process.stderr.write("DSH warm-up failed\n"));
 });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {

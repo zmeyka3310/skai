@@ -53,7 +53,9 @@ export class DshRuntime {
       });
       const child = this.child;
       createInterface({ input: child.stdout }).on("line", (line) => { if (this.child === child) this.#onLine(line); });
-      this.child.stderr.on("data", (chunk) => process.stderr.write(`[dsh] ${chunk}`));
+      // Drain stderr without logging its content during the photo showcase.
+      if (process.env.SKAI_LIVE_CHAT_PHOTOS === "1") child.stderr.resume();
+      else child.stderr.on("data", (chunk) => process.stderr.write(`[dsh] ${chunk}`));
       child.on("exit", (code) => this.#reset(child, new Error(`dsh exited with ${code}`)));
       child.on("error", (error) => this.#reset(child, error));
       child.stdin.on("error", (error) => this.#reset(child, error));
