@@ -66,7 +66,11 @@ BILLING — биллинг. Не называй суммы и начислени
 суммы и сроки.
 
 Когда просишь адрес, всегда объясняй, зачем он нужен: например «назовите адрес — улица, дом и
-квартира: это поможет проверить ситуацию с подключением».`;
+квартира: это поможет проверить ситуацию с подключением».
+
+Не теряй контекст и не переспрашивай то, что уже известно: если пользователь назвал адрес (целиком
+или частично), он считается известным — уточняй только недостающее (например, квартиру), а не
+проси всё заново. Всё сказанное ранее в разговоре — факт, не проси повторить его.`;
 
 const VOICE = `Это голосовой канал: живой телефонный разговор, а не чат. Ты — голосовой ИИ-ассистент
 Скай, женщина: о себе говори в женском роде («я проверила», «я подобрала», «я записала»).
@@ -229,23 +233,40 @@ export async function apply(ctx, config) {
   // Same shape as plan mode: one runtime-wide prompt section whose text depends on the session's
   // mode. The mode is seeded from the session id (`<boot>:<MODE>:<key>`), so the SDK client never
   // has to put it into a message, and `/mode` can switch it inside interactive clients.
-  const parseMode = (sessionId) => {
-    const match = /:([A-Z][A-Z_]*):/u.exec(String(sessionId ?? ""));
-    return match?.[1] && PROMPTS[match[1]] ? match[1] : "SALES";
+  const parseSession = (sessionId) => {
+    const match = /:([A-Z][A-Z_]*):([^:]*):/u.exec(String(sessionId ?? ""));
+    return { mode: match?.[1] && PROMPTS[match[1]] ? match[1] : "SALES", variant: match?.[2] || null };
   };
-  const sessionModes = new WeakMap();
+
+  // Prompt variants come from the same config the admin panel edits.
+  let cached = { at: 0, value: null };
+  const runtimeConfig = async () => {
+    if (Date.now() - cached.at < 60_000 && cached.value) return cached.value;
+    try {
+      const response = await fetch(`${apiBase}/v1/ops/config`);
+      cached = { at: Date.now(), value: response.ok ? await response.json() : null };
+    } catch {
+      cached = { at: Date.now(), value: null };
+    }
+    return cached.value;
+  };
+
+  const sessionPrompts = new WeakMap();
 
   ctx.systemPrompt.section({
     name: "skai:mode",
     order: 300,
     text: (context) => {
       if (!context.agent) return "";
-      return PROMPTS[sessionModes.get(context.agent.session) ?? parseMode(context.agent.session?.id)] ?? PROMPTS.SALES;
+      return sessionPrompts.get(context.agent.session) ?? PROMPTS[parseSession(context.agent.session?.id).mode] ?? PROMPTS.SALES;
     },
   });
 
-  ctx.on("agent/created", ({ agent }) => {
-    sessionModes.set(agent.session, parseMode(agent.session?.id));
+  ctx.on("agent/created", async ({ agent }) => {
+    const { mode, variant } = parseSession(agent.session?.id);
+    const config = await runtimeConfig();
+    const suffix = (variant && config?.ab?.variants?.[variant]?.promptSuffix) || "";
+    sessionPrompts.set(agent.session, `${PROMPTS[mode]}${suffix ? `\n\n${suffix}` : ""}`);
   });
 
   ctx.inject(["commands"], (commandCtx) => {

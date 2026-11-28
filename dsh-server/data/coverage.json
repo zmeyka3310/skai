@@ -1,0 +1,2706 @@
+{
+  "generated_at": "2026-11-28T00:00:00.000Z",
+  "seed": 20261128,
+  "city": "Санкт-Петербург",
+  "districts": [
+    {
+      "id": "central",
+      "name": "Центральный",
+      "ring": "center",
+      "distance_km": 1.5,
+      "quarters": [
+        {
+          "id": "central-q1",
+          "name": "Квартал у Невского",
+          "houses": [
+            {
+              "street": "Садовая улица",
+              "house": "64",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Невский проспект",
+              "house": "100",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Невский проспект",
+              "house": "70",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "Невский проспект",
+              "house": "67",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Невский проспект",
+              "house": "71",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Садовая улица",
+              "house": "114",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Садовая улица",
+              "house": "84",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Садовая улица",
+              "house": "7",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "Невский проспект",
+              "house": "49",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Садовая улица",
+              "house": "97",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "central-q2",
+          "name": "Квартал у Лиговского",
+          "houses": [
+            {
+              "street": "Гончарная улица",
+              "house": "75",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Лиговский проспект",
+              "house": "44",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "Лиговский проспект",
+              "house": "4",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-09-07",
+              "promo": null
+            },
+            {
+              "street": "Лиговский проспект",
+              "house": "35",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Лиговский проспект",
+              "house": "98",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Гончарная улица",
+              "house": "8",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Лиговский проспект",
+              "house": "119",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Лиговский проспект",
+              "house": "11",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "central-q3",
+          "name": "Квартал у Фонтанки",
+          "houses": [
+            {
+              "street": "улица Рубинштейна",
+              "house": "1",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Рубинштейна",
+              "house": "90",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Фонтанки",
+              "house": "113",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Фонтанки",
+              "house": "54",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Фонтанки",
+              "house": "70",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Рубинштейна",
+              "house": "32",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "набережная реки Фонтанки",
+              "house": "20",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Фонтанки",
+              "house": "84",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Рубинштейна",
+              "house": "69",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "admiralteysky",
+      "name": "Адмиралтейский",
+      "ring": "center",
+      "distance_km": 2.1,
+      "quarters": [
+        {
+          "id": "admiralteysky-q1",
+          "name": "Квартал у Адмиралтейства",
+          "houses": [
+            {
+              "street": "набережная реки Мойки",
+              "house": "44",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Мойки",
+              "house": "6",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Мойки",
+              "house": "120",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Мойки",
+              "house": "57",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-07-16",
+              "promo": null
+            },
+            {
+              "street": "Адмиралтейский проспект",
+              "house": "96",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Адмиралтейский проспект",
+              "house": "49",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Адмиралтейский проспект",
+              "house": "114",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Мойки",
+              "house": "25",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-08-30",
+              "promo": null
+            },
+            {
+              "street": "Адмиралтейский проспект",
+              "house": "32",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-02-10",
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "admiralteysky-q2",
+          "name": "Квартал у Сенной площади",
+          "houses": [
+            {
+              "street": "Садовая улица",
+              "house": "31",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Садовая улица",
+              "house": "17",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Садовая улица",
+              "house": "115",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Садовая улица",
+              "house": "63",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "Садовая улица",
+              "house": "24",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Гороховая улица",
+              "house": "5",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Гороховая улица",
+              "house": "114",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Гороховая улица",
+              "house": "8",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Садовая улица",
+              "house": "107",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "admiralteysky-q3",
+          "name": "Квартал у Мариинского театра",
+          "houses": [
+            {
+              "street": "улица Декабристов",
+              "house": "45",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Декабристов",
+              "house": "36",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Декабристов",
+              "house": "14",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Вознесенский проспект",
+              "house": "54",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Вознесенский проспект",
+              "house": "97",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "улица Декабристов",
+              "house": "46",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Декабристов",
+              "house": "10",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Декабристов",
+              "house": "47",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Декабристов",
+              "house": "28",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Декабристов",
+              "house": "24",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "petrogradsky",
+      "name": "Петроградский",
+      "ring": "center",
+      "distance_km": 2.8,
+      "quarters": [
+        {
+          "id": "petrogradsky-q1",
+          "name": "Квартал у Петропавловской крепости",
+          "houses": [
+            {
+              "street": "Кронверкский проспект",
+              "house": "21",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Кронверкский проспект",
+              "house": "20",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "Кронверкский проспект",
+              "house": "73",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-06-03",
+              "promo": null
+            },
+            {
+              "street": "Кронверкский проспект",
+              "house": "79",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Каменноостровский проспект",
+              "house": "7",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Кронверкский проспект",
+              "house": "24",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-10-19",
+              "promo": null
+            },
+            {
+              "street": "Кронверкский проспект",
+              "house": "84",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Кронверкский проспект",
+              "house": "45",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Каменноостровский проспект",
+              "house": "89",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Каменноостровский проспект",
+              "house": "117",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "petrogradsky-q2",
+          "name": "Квартал на Большом проспекте",
+          "houses": [
+            {
+              "street": "Малый проспект П.С.",
+              "house": "95",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Большой проспект П.С.",
+              "house": "57",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Малый проспект П.С.",
+              "house": "45",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "Большой проспект П.С.",
+              "house": "61",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Большой проспект П.С.",
+              "house": "7",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Большой проспект П.С.",
+              "house": "16",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Большой проспект П.С.",
+              "house": "100",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Большой проспект П.С.",
+              "house": "43",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Большой проспект П.С.",
+              "house": "79",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Малый проспект П.С.",
+              "house": "82",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "petrogradsky-q3",
+          "name": "Квартал у Карповки",
+          "houses": [
+            {
+              "street": "улица Льва Толстого",
+              "house": "109",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Карповки",
+              "house": "92",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Льва Толстого",
+              "house": "22",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-01-15",
+              "promo": null
+            },
+            {
+              "street": "набережная реки Карповки",
+              "house": "81",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Карповки",
+              "house": "47",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Карповки",
+              "house": "2",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-10-22",
+              "promo": null
+            },
+            {
+              "street": "улица Льва Толстого",
+              "house": "111",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-09-21",
+              "promo": null
+            },
+            {
+              "street": "улица Льва Толстого",
+              "house": "100",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vasileostrovsky",
+      "name": "Василеостровский",
+      "ring": "middle",
+      "distance_km": 3.5,
+      "quarters": [
+        {
+          "id": "vasileostrovsky-q1",
+          "name": "Квартал у Биржи",
+          "houses": [
+            {
+              "street": "Университетская набережная",
+              "house": "27",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-03-16",
+              "promo": null
+            },
+            {
+              "street": "набережная Лейтенанта Шмидта",
+              "house": "108",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-12-07",
+              "promo": null
+            },
+            {
+              "street": "Университетская набережная",
+              "house": "29",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Университетская набережная",
+              "house": "44",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-07-17",
+              "promo": null
+            },
+            {
+              "street": "набережная Лейтенанта Шмидта",
+              "house": "76",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Университетская набережная",
+              "house": "73",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Университетская набережная",
+              "house": "111",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Университетская набережная",
+              "house": "112",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "vasileostrovsky-q2",
+          "name": "Квартал на Среднем проспекте",
+          "houses": [
+            {
+              "street": "Средний проспект В.О.",
+              "house": "116",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-08-26",
+              "promo": null
+            },
+            {
+              "street": "Средний проспект В.О.",
+              "house": "57",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Средний проспект В.О.",
+              "house": "9",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Средний проспект В.О.",
+              "house": "101",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "8-я линия В.О.",
+              "house": "96",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "8-я линия В.О.",
+              "house": "83",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Средний проспект В.О.",
+              "house": "75",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "8-я линия В.О.",
+              "house": "21",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Средний проспект В.О.",
+              "house": "34",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-06-29",
+              "promo": null
+            },
+            {
+              "street": "Средний проспект В.О.",
+              "house": "96",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "vasileostrovsky-q3",
+          "name": "Квартал на Большом проспекте В.О.",
+          "houses": [
+            {
+              "street": "Большой проспект В.О.",
+              "house": "3",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Малый проспект В.О.",
+              "house": "52",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Малый проспект В.О.",
+              "house": "28",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Большой проспект В.О.",
+              "house": "13",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Малый проспект В.О.",
+              "house": "7",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-11-21",
+              "promo": null
+            },
+            {
+              "street": "Малый проспект В.О.",
+              "house": "48",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Малый проспект В.О.",
+              "house": "26",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Большой проспект В.О.",
+              "house": "48",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Малый проспект В.О.",
+              "house": "2",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Малый проспект В.О.",
+              "house": "116",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "moskovsky",
+      "name": "Московский",
+      "ring": "middle",
+      "distance_km": 4.4,
+      "quarters": [
+        {
+          "id": "moskovsky-q1",
+          "name": "Квартал у Московских ворот",
+          "houses": [
+            {
+              "street": "Загородный проспект",
+              "house": "80",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "Московский проспект",
+              "house": "74",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Загородный проспект",
+              "house": "83",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Московский проспект",
+              "house": "19",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Московский проспект",
+              "house": "91",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Московский проспект",
+              "house": "85",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "Загородный проспект",
+              "house": "6",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Загородный проспект",
+              "house": "44",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-01-19",
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "moskovsky-q2",
+          "name": "Квартал на Кузнецовской",
+          "houses": [
+            {
+              "street": "Кузнецовская улица",
+              "house": "40",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Фрунзе",
+              "house": "23",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Фрунзе",
+              "house": "83",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Фрунзе",
+              "house": "107",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Фрунзе",
+              "house": "120",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Кузнецовская улица",
+              "house": "104",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Кузнецовская улица",
+              "house": "59",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "улица Фрунзе",
+              "house": "108",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Фрунзе",
+              "house": "49",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Кузнецовская улица",
+              "house": "90",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "moskovsky-q3",
+          "name": "Квартал у Парка Победы",
+          "houses": [
+            {
+              "street": "проспект Космонавтов",
+              "house": "40",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-07-12",
+              "promo": null
+            },
+            {
+              "street": "Витебский проспект",
+              "house": "86",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Витебский проспект",
+              "house": "57",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-11-01",
+              "promo": null
+            },
+            {
+              "street": "Витебский проспект",
+              "house": "77",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "Витебский проспект",
+              "house": "108",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Витебский проспект",
+              "house": "84",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Витебский проспект",
+              "house": "38",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Космонавтов",
+              "house": "78",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-10-24",
+              "promo": null
+            },
+            {
+              "street": "проспект Космонавтов",
+              "house": "20",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nevsky",
+      "name": "Невский",
+      "ring": "middle",
+      "distance_km": 5.6,
+      "quarters": [
+        {
+          "id": "nevsky-q1",
+          "name": "Квартал у Александра Невского",
+          "houses": [
+            {
+              "street": "проспект Обуховской Обороны",
+              "house": "107",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Обуховской Обороны",
+              "house": "103",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Ивановская улица",
+              "house": "60",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-05-03",
+              "promo": null
+            },
+            {
+              "street": "проспект Обуховской Обороны",
+              "house": "4",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Ивановская улица",
+              "house": "26",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-07-22",
+              "promo": null
+            },
+            {
+              "street": "Ивановская улица",
+              "house": "46",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-01-18",
+              "promo": null
+            },
+            {
+              "street": "проспект Обуховской Обороны",
+              "house": "46",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-05-02",
+              "promo": null
+            },
+            {
+              "street": "Ивановская улица",
+              "house": "80",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "nevsky-q2",
+          "name": "Квартал у Володарского моста",
+          "houses": [
+            {
+              "street": "улица Бабушкина",
+              "house": "112",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Бабушкина",
+              "house": "6",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Дыбенко",
+              "house": "10",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Дыбенко",
+              "house": "56",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Дыбенко",
+              "house": "103",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-11-12",
+              "promo": null
+            },
+            {
+              "street": "улица Дыбенко",
+              "house": "61",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Дыбенко",
+              "house": "115",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Дыбенко",
+              "house": "104",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "nevsky-q3",
+          "name": "Квартал на Большевиков",
+          "houses": [
+            {
+              "street": "Дальневосточный проспект",
+              "house": "22",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Большевиков",
+              "house": "41",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Дальневосточный проспект",
+              "house": "65",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "Дальневосточный проспект",
+              "house": "119",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Большевиков",
+              "house": "1",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Большевиков",
+              "house": "104",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Дальневосточный проспект",
+              "house": "52",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-11-07",
+              "promo": null
+            },
+            {
+              "street": "Дальневосточный проспект",
+              "house": "66",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Большевиков",
+              "house": "78",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "primorsky",
+      "name": "Приморский",
+      "ring": "outer",
+      "distance_km": 7.4,
+      "quarters": [
+        {
+          "id": "primorsky-q1",
+          "name": "Квартал у Комендантского",
+          "houses": [
+            {
+              "street": "Комендантский проспект",
+              "house": "97",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Испытателей",
+              "house": "90",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Испытателей",
+              "house": "35",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Комендантский проспект",
+              "house": "44",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Испытателей",
+              "house": "31",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Испытателей",
+              "house": "116",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Комендантский проспект",
+              "house": "43",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-05-12",
+              "promo": null
+            },
+            {
+              "street": "Комендантский проспект",
+              "house": "87",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Комендантский проспект",
+              "house": "77",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Комендантский проспект",
+              "house": "13",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "primorsky-q2",
+          "name": "Квартал на Савушкина",
+          "houses": [
+            {
+              "street": "улица Савушкина",
+              "house": "107",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Савушкина",
+              "house": "117",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Приморский проспект",
+              "house": "20",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Савушкина",
+              "house": "68",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Приморский проспект",
+              "house": "118",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Савушкина",
+              "house": "16",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Савушкина",
+              "house": "93",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-10-09",
+              "promo": null
+            },
+            {
+              "street": "улица Савушкина",
+              "house": "71",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-10-16",
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "primorsky-q3",
+          "name": "Квартал у Чёрной речки",
+          "houses": [
+            {
+              "street": "набережная Чёрной речки",
+              "house": "69",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная Чёрной речки",
+              "house": "72",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная Чёрной речки",
+              "house": "27",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная Чёрной речки",
+              "house": "10",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Богатырский проспект",
+              "house": "55",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Богатырский проспект",
+              "house": "80",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Богатырский проспект",
+              "house": "99",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная Чёрной речки",
+              "house": "78",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная Чёрной речки",
+              "house": "57",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-09-15",
+              "promo": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vyborgsky",
+      "name": "Выборгский",
+      "ring": "outer",
+      "distance_km": 10.1,
+      "quarters": [
+        {
+          "id": "vyborgsky-q1",
+          "name": "Квартал у Лесной",
+          "houses": [
+            {
+              "street": "Большой Сампсониевский проспект",
+              "house": "111",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Лесной проспект",
+              "house": "106",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Большой Сампсониевский проспект",
+              "house": "16",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-09-02",
+              "promo": null
+            },
+            {
+              "street": "Большой Сампсониевский проспект",
+              "house": "8",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-07-23",
+              "promo": null
+            },
+            {
+              "street": "Лесной проспект",
+              "house": "92",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Большой Сампсониевский проспект",
+              "house": "77",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Большой Сампсониевский проспект",
+              "house": "117",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Лесной проспект",
+              "house": "80",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Лесной проспект",
+              "house": "20",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "vyborgsky-q2",
+          "name": "Квартал на Энгельса",
+          "houses": [
+            {
+              "street": "1-й Муринский проспект",
+              "house": "62",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-05-20",
+              "promo": null
+            },
+            {
+              "street": "1-й Муринский проспект",
+              "house": "8",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-09-24",
+              "promo": null
+            },
+            {
+              "street": "1-й Муринский проспект",
+              "house": "40",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Энгельса",
+              "house": "81",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "1-й Муринский проспект",
+              "house": "18",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-02-26",
+              "promo": null
+            },
+            {
+              "street": "проспект Энгельса",
+              "house": "48",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "1-й Муринский проспект",
+              "house": "30",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-09-24",
+              "promo": null
+            },
+            {
+              "street": "1-й Муринский проспект",
+              "house": "59",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Энгельса",
+              "house": "18",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Энгельса",
+              "house": "71",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "vyborgsky-q3",
+          "name": "Квартал у Озерков",
+          "houses": [
+            {
+              "street": "Выборгское шоссе",
+              "house": "109",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-08-08",
+              "promo": null
+            },
+            {
+              "street": "проспект Тореза",
+              "house": "6",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Тореза",
+              "house": "4",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Тореза",
+              "house": "74",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Выборгское шоссе",
+              "house": "15",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Тореза",
+              "house": "105",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Тореза",
+              "house": "81",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Выборгское шоссе",
+              "house": "112",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "krasnoselsky",
+      "name": "Красносельский",
+      "ring": "outer",
+      "distance_km": 14.2,
+      "quarters": [
+        {
+          "id": "krasnoselsky-q1",
+          "name": "Квартал на проспекте Ветеранов",
+          "houses": [
+            {
+              "street": "улица Доблести",
+              "house": "18",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Ветеранов",
+              "house": "26",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Доблести",
+              "house": "55",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Ветеранов",
+              "house": "84",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Ветеранов",
+              "house": "44",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Доблести",
+              "house": "25",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Ветеранов",
+              "house": "46",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "проспект Ветеранов",
+              "house": "16",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Ветеранов",
+              "house": "67",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "krasnoselsky-q2",
+          "name": "Квартал у Южно-Приморского парка",
+          "houses": [
+            {
+              "street": "улица Маршала Захарова",
+              "house": "13",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Народного Ополчения",
+              "house": "58",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "улица Маршала Захарова",
+              "house": "58",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Народного Ополчения",
+              "house": "7",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Народного Ополчения",
+              "house": "45",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-12-07",
+              "promo": null
+            },
+            {
+              "street": "проспект Народного Ополчения",
+              "house": "8",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Маршала Захарова",
+              "house": "92",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Маршала Захарова",
+              "house": "34",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-05-07",
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "krasnoselsky-q3",
+          "name": "Квартал у Сосновой Поляны",
+          "houses": [
+            {
+              "street": "Красносельское шоссе",
+              "house": "72",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Красносельское шоссе",
+              "house": "67",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Красносельское шоссе",
+              "house": "36",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-12-16",
+              "promo": null
+            },
+            {
+              "street": "Красносельское шоссе",
+              "house": "76",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Партизана Германа",
+              "house": "114",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Партизана Германа",
+              "house": "83",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Красносельское шоссе",
+              "house": "90",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Партизана Германа",
+              "house": "9",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "Красносельское шоссе",
+              "house": "5",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 500,
+              "eta": null,
+              "promo": "start-200"
+            },
+            {
+              "street": "Красносельское шоссе",
+              "house": "3",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": "start-200"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kolpinsky",
+      "name": "Колпинский",
+      "ring": "outer",
+      "distance_km": 18,
+      "quarters": [
+        {
+          "id": "kolpinsky-q1",
+          "name": "Квартал у Ижорского завода",
+          "houses": [
+            {
+              "street": "набережная реки Ижоры",
+              "house": "66",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Ижоры",
+              "house": "59",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Труда",
+              "house": "58",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Труда",
+              "house": "74",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Труда",
+              "house": "107",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Труда",
+              "house": "103",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Труда",
+              "house": "97",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "набережная реки Ижоры",
+              "house": "81",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "kolpinsky-q2",
+          "name": "Квартал на улице Ленина",
+          "houses": [
+            {
+              "street": "проспект Ленина",
+              "house": "99",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Ленина",
+              "house": "96",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Ленина",
+              "house": "24",
+              "status": "connected",
+              "technology": "twisted",
+              "max_mbps": 100,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "проспект Ленина",
+              "house": "21",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 300,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Ленина",
+              "house": "13",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Ленина",
+              "house": "32",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Ленина",
+              "house": "65",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Ленина",
+              "house": "79",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-03-01",
+              "promo": null
+            },
+            {
+              "street": "проспект Ленина",
+              "house": "7",
+              "status": "in_progress",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": "2027-04-15",
+              "promo": null
+            }
+          ]
+        },
+        {
+          "id": "kolpinsky-q3",
+          "name": "Квартал у Чухонки",
+          "houses": [
+            {
+              "street": "улица Металлургов",
+              "house": "74",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Красных Партизан",
+              "house": "113",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Металлургов",
+              "house": "99",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Красных Партизан",
+              "house": "70",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Красных Партизан",
+              "house": "80",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Металлургов",
+              "house": "110",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Красных Партизан",
+              "house": "15",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Металлургов",
+              "house": "112",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Красных Партизан",
+              "house": "103",
+              "status": "none",
+              "technology": null,
+              "max_mbps": null,
+              "eta": null,
+              "promo": null
+            },
+            {
+              "street": "улица Металлургов",
+              "house": "101",
+              "status": "connected",
+              "technology": "fiber",
+              "max_mbps": 1000,
+              "eta": null,
+              "promo": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

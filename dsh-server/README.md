@@ -145,6 +145,23 @@ curl http://127.0.0.1:8099/v1/ops/potential-outages
 Флаг ставится один раз на дом в окне: повторные звонки не создают новые уведомления. Официальная
 авария из `/v1/ops/outages` имеет приоритет и не мешает сигналу.
 
+## Покрытие по районам и кварталам
+
+`dsh-server/data/coverage.json` — синтетическое покрытие города: 10 районов (кольца center/middle/outer,
+`distance_km` от центра), 30 кварталов, 271 дом; статусы `connected` (fiber/twisted), `in_progress`
+(ETA 2027) и `none`. Генерируется детерминированно: `node scripts/make-coverage.mjs --seed 42`.
+Загрузчик `loadCoverage` кладёт данные поверх демо-домов; ответ `skai_lookup_address` теперь
+содержит ещё `district` и `quarter`.
+
+## Оценка интеракций и A/B
+
+По закрытию диалога (`END`, `HUMAN`, отбой в звонке) вся переписка уходит в классификатор одним
+`choice`-вопросом: `positive` / `negative` / `unfinished`. Считается желательность:
+`score = Σ weight[label] × P(label)`; веса по умолчанию `+1 / -1 / -0.1`, меняются из админки через
+`PUT /v1/ops/config`. Каждой сессии детерминированно (по `uid`) назначается вариант A/B; его
+промпт-суффикс подмешивается к секции системного промпта. Результаты — `var/interactions.jsonl`,
+сводка по вариантам — `GET /v1/ops/interactions`; настройки — `GET/PUT /v1/ops/config`.
+
 ## База роутеров (OpenWrt Table of Hardware)
 
 Инструмент `skai_router` смотрит в полный список моделей OpenWrt: `dsh-server/data/routers.csv`

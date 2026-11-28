@@ -24,6 +24,7 @@ import {
   listOutages,
   listTariffs,
   loadOutages,
+  loadCoverage,
   lookupAddress,
   routerVerdict,
   setOutage,
@@ -42,6 +43,7 @@ import {
   signalSettings,
 } from "./signals.js";
 import { loadRouters } from "./routers.js";
+import { getConfig, loadConfig, pickVariant, saveConfig, scoreOf, updateConfig } from "./config.js";
 import { analyticsWriter } from "./analytics.js";
 import { conversationWriter } from "./conversations.js";
 import { matchesReportAddress, updateReportAddress } from "./report-address.js";
@@ -58,6 +60,8 @@ const requests = requestRegister(process.env.SKAI_CRM_DIR ?? join(VAR, "crm"));
 const OUTAGES_FILE = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "outages.json");
 const SIGNALS_FILE = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "signals.json");
 const SKYNET_OUTBOX = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "skynet-outbox.jsonl");
+const CONFIG_FILE = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "config.json");
+const INTERACTIONS_FILE = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "interactions.jsonl");
 const stagedSignals = process.env.SKAI_ADMIN_DEMO_SIGNAL === "1";
 let lastConversationError = 0;
 const onConversationError = () => {
@@ -93,6 +97,7 @@ const GREETING_RE = /^\s*(привет\p{L}*|здравствуй(те)?|доб�
 /** Greeting on its own: "привет", "доброго утречка!", not a greeting plus a request. */
 const isBareGreeting = (text) =>
   GREETING_RE.test(text) && text.replace(/[^\p{L}\s]/gu, "").trim().split(/\s+/).filter(Boolean).length <= 3;
+const DEFAULT_SCORING_QUESTION = "Оцени качество этого диалога поддержки провайдера";
 const CLOSING = "Готово. Если понадобится — я здесь.";
 const VOICE_GREETING =
   "Привет! Я ИИ-ассистент Скай, помогу решить твою проблему, а если не получится — позову человека. Расскажи, пожалуйста, подробнее: что именно не работает и как давно?";
@@ -184,15 +189,17 @@ async function confirmRequest(session, pending, now, answer) {
 
 /** Session id carries the mode (`<boot>:<MODE>:<key>`); the mode itself never enters the message. */
 async function askAgent({ key, mode, text, image, history }) {
-  const sessionId = `${BOOT}:${mode}:${key}`;
+  const variant = pickVariant(key);
+  const sessionId = `${BOOT}:${mode}:${variant ?? "-"}:${key}`;
   let prompt = text;
   if (!startedAgentSessions.has(sessionId) && history.length > 1) {
+    // The whole prior dialogue, not a summary: the agent must not lose the address or the topic.
     const recap = history
       .slice(0, -1)
-      .slice(-6)
       .map((message) => `${message.client ? "Клиент" : "Ассистент"}: ${message.text}`)
-      .join("\n");
-    if (recap) prompt = `Контекст предыдущего разговора (не пересказывай его пользователю):\n${recap}\n\n${text}`;
+      .join("\n")
+      .slice(-24000);
+    if (recap) prompt = `Контекст предыдущего разговора целиком (не пересказывай его пользователю, используй факты из него):\n${recap}\n\n${text}`;
   }
   startedAgentSessions.add(sessionId);
   const session = byUid(key);
@@ -331,6 +338,7 @@ async function handleMessage({ uid, category, text, image, media }) {
   }
   if (category === "END") {
     const session = byUid(uid);
+    await finishInteraction({ uid, channel: "chat", key: uid });
     // "END" means the user is done with an existing dialogue. Without an assistant turn there is
     // nothing to end, and a greeting/question is never an ending: answer as a greeting instead.
     const hasDialogue = session.history.some((message) => message.client === false);
@@ -346,6 +354,7 @@ async function handleMessage({ uid, category, text, image, media }) {
     return { status: 200, body: { kind: "end", text: CLOSING, category } };
   }
   if (category === "HUMAN") {
+    await finishInteraction({ uid, channel: "chat", key: uid });
     await mkdir(VAR, { recursive: true });
     await appendFile(join(VAR, "crm.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), uid, text })}\n`);
     await analytics.crm(analyticsTurn.getStore()?.reportingChannel ?? "chat");
@@ -413,12 +422,14 @@ async function handleVoice({ uid, text }) {
     await mkdir(VAR, { recursive: true });
     await appendFile(join(VAR, "crm.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), uid, channel: "voice", text })}\n`);
     await analytics.crm("voice");
+    await finishInteraction({ uid, channel: "voice", mode: "VOICE", key });
     session.history.push({ text: VOICE_HANDOFF_DONE, client: false });
     session.closed = true;
     await audit({ kind: "voice_handoff", uid });
     return { status: 200, body: { kind: "handoff", text: VOICE_HANDOFF_DONE, hangup: true, channel: "voice" } };
   }
   if (VOICE_END_RE.test(text)) {
+    await finishInteraction({ uid, channel: "voice", mode: "VOICE", key });
     session.history.push({ text: VOICE_CLOSING, client: false });
     await analytics.turn({ kind: "voice_end" });
     return { status: 200, body: { kind: "end", text: VOICE_CLOSING, channel: "voice" } };
@@ -428,6 +439,53 @@ async function handleVoice({ uid, text }) {
   const result = await answer({ category: "VOICE", text, uid: key, state, channel: "voice" });
   session.history.push({ text: result.text, client: false });
   return { status: 200, body: { ...result, channel: "voice" } };
+}
+
+/** Classify the finished interaction and keep its desirability for A/B. */
+async function finishInteraction({ uid, channel, mode, key }) {
+  const session = byUid(key);
+  if (session.history.length < 2 || session.scored) return null;
+  const transcript = session.history
+    .map((message) => `${message.client ? "Клиент" : "Ассистент"}: ${message.text}`)
+    .join("\n")
+    .slice(-12000);
+  const config = getConfig();
+  const variant = pickVariant(key);
+  let decision;
+  try {
+    decision = await decider.decide({
+      state: transcript,
+      questions: {
+        quality: {
+          type: "choice",
+          instructions: config.scoring?.question ?? DEFAULT_SCORING_QUESTION,
+          criteria: config.scoring?.criteria ?? {},
+        },
+      },
+    });
+  } catch (error) {
+    process.stderr.write(`interaction scoring unavailable: ${error.message}\n`);
+    return null;
+  }
+  const answer = decision.answers?.quality ?? {};
+  const probabilities = answer.probabilities ?? {};
+  const entry = {
+    at: new Date().toISOString(),
+    uid: String(uid),
+    channel: channel ?? "chat",
+    mode: mode ?? null,
+    variant,
+    verdict: answer.choice ?? null,
+    confidence: answer.confidence ?? null,
+    probabilities,
+    score: Math.round(scoreOf(probabilities) * 1000) / 1000,
+    turns: session.history.length,
+  };
+  session.scored = true;
+  await mkdir(VAR, { recursive: true });
+  await appendFile(INTERACTIONS_FILE, `${JSON.stringify(entry)}\n`);
+  await audit({ kind: "interaction", uid: entry.uid, channel: entry.channel, variant, verdict: entry.verdict, score: entry.score });
+  return entry;
 }
 
 function authorized(request) {
@@ -467,6 +525,8 @@ const reports = incidentReports(join(dirname(OUTAGES_FILE), 'incident-reports.sq
 await loadOutages(OUTAGES_FILE);
 await loadSignals(SIGNALS_FILE);
 const routerRows = await loadRouters(join(ROOT, "data", "routers.csv"));
+const coverageRows = await loadCoverage(join(ROOT, "data", "coverage.json"));
+await loadConfig(CONFIG_FILE);
 await saveSignals(SIGNALS_FILE);
 await analytics.start();
 await analytics.outages(listOutages());
@@ -567,11 +627,41 @@ const server = createServer(async (request, response) => {
       return json(response, result.status, { ...result.body, category, classifier });
     }
     if (request.method === "GET" && url.pathname === "/health") {
-      return json(response, 200, { status: "ok", decider: await decider.health(), modes: [...AGENT_CATEGORIES], routers: routerRows });
+      return json(response, 200, { status: "ok", decider: await decider.health(), modes: [...AGENT_CATEGORIES], routers: routerRows,
+        coverage: coverageRows });
     }
     // Tool-facing synthetic data (the mode agents call these).
     if (request.method === "GET" && url.pathname === "/v1/facts/billing") return json(response, 200, billing());
     if (request.method === "GET" && url.pathname === "/v1/visit/windows") return json(response, 200, requests.windows());
+    if (request.method === "GET" && url.pathname === "/v1/ops/config") return json(response, 200, getConfig());
+    if (request.method === "PUT" && url.pathname === "/v1/ops/config") {
+      const patch = JSON.parse((await readBody(request)).toString("utf8") || "{}");
+      updateConfig(patch);
+      await saveConfig(CONFIG_FILE);
+      return json(response, 200, getConfig());
+    }
+    if (request.method === "GET" && url.pathname === "/v1/ops/interactions") {
+      const entries = [];
+      try {
+        for (const line of (await readFile(INTERACTIONS_FILE, "utf8")).split("\n")) {
+          if (line.trim()) entries.push(JSON.parse(line));
+        }
+      } catch {
+        // no scored interactions yet
+      }
+      const byVariant = {};
+      for (const entry of entries) {
+        const bucket = (byVariant[entry.variant ?? "none"] ??= { count: 0, scoreSum: 0, verdicts: {} });
+        bucket.count += 1;
+        bucket.scoreSum += entry.score;
+        bucket.verdicts[entry.verdict ?? "unknown"] = (bucket.verdicts[entry.verdict ?? "unknown"] ?? 0) + 1;
+      }
+      for (const bucket of Object.values(byVariant)) {
+        bucket.meanScore = Math.round((bucket.scoreSum / bucket.count) * 1000) / 1000;
+        delete bucket.scoreSum;
+      }
+      return json(response, 200, { count: entries.length, byVariant, entries: entries.slice(-200) });
+    }
     if (request.method === "GET" && url.pathname === "/v1/ops/outages") return json(response, 200, { outages: listOutages() });
     if (request.method === "GET" && ["/v1/ops/signals", "/v1/ops/potential-outages"].includes(url.pathname)) {
       if (!process.env.DSH_API_TOKEN || !authorized(request)) return json(response, 401, { error: "unauthorized" });

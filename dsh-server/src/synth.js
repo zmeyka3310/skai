@@ -37,7 +37,35 @@ const HOUSE_LIST = [
 ];
 import { SKYNET_ROUTER, verdictFor } from "./routers.js";
 
-const HOUSES = new Map(HOUSE_LIST.map((house) => [key(house.street, house.house), house]));
+let HOUSES = new Map(HOUSE_LIST.map((house) => [key(house.street, house.house), house]));
+
+/** Load the generated city coverage (districts -> quarters -> houses) on top of the demo set. */
+export async function loadCoverage(file) {
+  const { readFile } = await import("node:fs/promises");
+  const parsed = JSON.parse(await readFile(file, "utf8"));
+  const merged = new Map(HOUSES);
+  for (const district of parsed.districts ?? []) {
+    for (const quarter of district.quarters ?? []) {
+      for (const house of quarter.houses ?? []) {
+        merged.set(key(house.street, house.house), {
+          street: house.street,
+          house: String(house.house),
+          district: district.name,
+          quarter: quarter.name,
+          ring: district.ring,
+          distance_km: district.distance_km,
+          status: house.status,
+          technology: house.technology,
+          max_mbps: house.max_mbps,
+          eta: house.eta,
+          promo: house.promo ?? null,
+        });
+      }
+    }
+  }
+  HOUSES = merged;
+  return HOUSES.size;
+}
 export const isKnownBuildingKey = value => HOUSES.has(value);
 export const deskBuildings = () => HOUSE_LIST.map(({ street, house }) => ({ street, house, address_key: key(street, house) }));
 
