@@ -11,7 +11,11 @@ export class DshRuntime {
     this.cwd = cwd;
     this.bin = bin;
     this.provider = provider ?? process.env.DSH_PROVIDER ?? "deepseek-official";
-    this.model = model ?? process.env.DSH_MODEL ?? "deepseek-flash";
+    this.inferenceBaseUrl = process.env.DSH_INFERENCE_BASE_URL?.trim() || undefined;
+    const effectiveBaseUrl = this.inferenceBaseUrl ?? process.env.DEEPSEEK_BASE_URL;
+    const isOpenRouter = this.provider === "deepseek-official" &&
+      effectiveBaseUrl && URL.canParse(effectiveBaseUrl) && new URL(effectiveBaseUrl).origin === "https://openrouter.ai";
+    this.model = model ?? process.env.DSH_MODEL ?? (isOpenRouter ? "deepseek/deepseek-v4-flash" : "deepseek-flash");
     this.nextId = 1;
     this.pending = new Map();
     this.waiters = new Map();
@@ -25,7 +29,12 @@ export class DshRuntime {
     this.ready = new Promise((resolve, reject) => {
       this.child = spawn(this.bin, ["--profile", this.profile], {
         cwd: this.cwd,
-        env: { ...process.env, DSH_HOME: this.dshHome, DSH_TOOLS_MODE: "native" },
+        env: {
+          ...process.env,
+          ...(this.inferenceBaseUrl ? { DEEPSEEK_BASE_URL: this.inferenceBaseUrl } : {}),
+          DSH_HOME: this.dshHome,
+          DSH_TOOLS_MODE: "native",
+        },
         stdio: ["pipe", "pipe", "pipe"],
       });
       createInterface({ input: this.child.stdout }).on("line", (line) => this.#onLine(line));

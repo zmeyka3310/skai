@@ -119,6 +119,51 @@ node middleware/.output/server/index.mjs
 
 Middleware ходит по протобафу (`/history`, `/sendMessage`), но логика хода общая.
 
+## Переопределение внутреннего десайдера
+
+Без переменных `dsh-server` по-прежнему делает `POST http://127.0.0.1:8080/v1/decisions`
+без ключа и проверяет `/health` на том же адресе. `DECIDER_URL` принимает и прежний базовый
+URL (сервис сам добавит `/v1/decisions`), и полный endpoint, оканчивающийся на `/decisions`.
+Для полного endpoint проверка по умолчанию не делается (`unchecked`); если у провайдера есть
+свой health endpoint, укажите его через `DECIDER_HEALTH_URL`.
+
+Для OpenRouter задайте в окружении `dsh-server` (в Compose — в `dsh-server/.env`):
+
+```dotenv
+DECIDER_URL=https://openrouter.ai/api/alpha/decisions
+DECIDER_API_KEY=<ключ OpenRouter>
+```
+
+При обращении к `https://openrouter.ai` можно использовать и `OPENROUTER_API_KEY` вместо
+`DECIDER_API_KEY`; для других хостов автоматической подстановки нет. `DECIDER_MODEL`
+переопределяет модель (на OpenRouter по умолчанию `perplexity/pplx-decider-flash-v1.3:free`,
+для локального сервера поле `model` не добавляется). `DECIDER_TIMEOUT_MS` по-прежнему задаёт
+таймаут (по умолчанию 30 с). Используйте только доверенные адреса: запрос содержит текст чата
+и, если задан, ключ. Если десайдер недоступен, остаётся прежний переход к агенту.
+
+Эти настройки относятся только к внутреннему десайдеру `dsh-server`, не к middleware и не
+к модели агента.
+
+## URL провайдера агента
+
+Для стандартного провайдера `deepseek-official` можно указать `DSH_INFERENCE_BASE_URL`.
+Сервис передаёт его процессу DSH как `DEEPSEEK_BASE_URL`; без переопределения сохраняется
+штатная конфигурация DSH. Указывайте базовый URL совместимого Anthropic Messages API,
+а не полный URL `/v1/messages` и не эндпоинт Chat Completions. Указывайте только доверенный
+URL: DSH отправляет на него ключ и содержимое диалога.
+
+Для OpenRouter добавьте в окружение сервиса (в Compose — в `dsh-server/.env`), затем
+пересоздайте контейнер:
+
+```dotenv
+DEEPSEEK_API_KEY=<ваш ключ OpenRouter>
+DSH_INFERENCE_BASE_URL=https://openrouter.ai/api
+```
+
+На `https://openrouter.ai` стандартной моделью будет `deepseek/deepseek-v4-flash`.
+Если уже задан `DSH_MODEL`, он имеет приоритет и должен содержать ID модели OpenRouter.
+Этот параметр меняет только инференс агента, не локальный decider и не URL классификатора middleware.
+
 ## Запуск
 
 ```sh

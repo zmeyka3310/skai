@@ -1,6 +1,8 @@
-/** Typed decisions through a local pplx-decider-flash-v1.3 Decisions API. */
+/** Typed decisions through a local or hosted Decisions API. */
 
-const DECIDER_URL = (process.env.DECIDER_URL ?? "http://127.0.0.1:8080").replace(/\/$/, "");
+const LOCAL_BASE_URL = "http://127.0.0.1:8080";
+const OPENROUTER_ORIGIN = "https://openrouter.ai";
+const OPENROUTER_MODEL = "perplexity/pplx-decider-flash-v1.3:free";
 
 const INTENTS = {
   SALES: {
@@ -56,14 +58,24 @@ export const CATEGORY_RULES = {
 };
 
 export class Decider {
-  constructor({ url = DECIDER_URL, timeoutMs = Number(process.env.DECIDER_TIMEOUT_MS ?? 30000) } = {}) {
-    this.url = url;
+  constructor({ url = process.env.DECIDER_URL || LOCAL_BASE_URL, timeoutMs = Number(process.env.DECIDER_TIMEOUT_MS ?? 30000) } = {}) {
+    const endpoint = url.replace(/\/+$/, "");
+    const parsed = URL.canParse(endpoint) ? new URL(endpoint) : undefined;
+    this.openRouter = parsed?.origin === OPENROUTER_ORIGIN;
+    const fullEndpoint = this.openRouter || /\/decisions\/?$/u.test(parsed?.pathname ?? endpoint);
+    this.url = this.openRouter && parsed.pathname === "/"
+      ? `${OPENROUTER_ORIGIN}/api/alpha/decisions`
+      : fullEndpoint ? endpoint : `${endpoint}/v1/decisions`;
+    this.healthUrl = process.env.DECIDER_HEALTH_URL || (!fullEndpoint ? `${endpoint}/health` : undefined);
+    this.apiKey = process.env.DECIDER_API_KEY || (this.openRouter ? process.env.OPENROUTER_API_KEY : undefined);
+    this.model = process.env.DECIDER_MODEL || (this.openRouter ? OPENROUTER_MODEL : undefined);
     this.timeoutMs = timeoutMs;
   }
 
   async health() {
+    if (!this.healthUrl) return { status: "unchecked" };
     try {
-      const response = await fetch(`${this.url}/health`, { signal: AbortSignal.timeout(2000) });
+      const response = await fetch(this.healthUrl, { signal: AbortSignal.timeout(2000) });
       return response.ok ? await response.json() : { status: "down" };
     } catch {
       return { status: "down" };
@@ -71,13 +83,19 @@ export class Decider {
   }
 
   async decide(request) {
-    const response = await fetch(`${this.url}/v1/decisions`, {
+    if (this.openRouter && !this.apiKey) {
+      throw new Error("OpenRouter decider needs DECIDER_API_KEY or OPENROUTER_API_KEY");
+    }
+    const headers = { "content-type": "application/json" };
+    if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
+    const response = await fetch(this.url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(request),
+      headers,
+      body: JSON.stringify(this.model ? { ...request, model: this.model } : request),
+      redirect: "error",
       signal: AbortSignal.timeout(this.timeoutMs),
     });
-    if (!response.ok) throw new Error(`decider ${response.status}: ${await response.text()}`);
+    if (!response.ok) throw new Error(`decider HTTP ${response.status}`);
     return response.json();
   }
 
