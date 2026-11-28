@@ -8,6 +8,8 @@
 import { writeFile } from 'node:fs/promises';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:61717/';
+// --prod: проверяем сборку для деплоя (без демо-движка)
+const PROD = process.argv.includes('--prod');
 const SHOT = process.argv.includes('--screenshot') ? process.argv[process.argv.indexOf('--screenshot') + 1] : null;
 const CDP_PORT = process.env.CDP_PORT || 9333;
 
@@ -267,6 +269,28 @@ if (SHOT) {
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile(`${SHOT}-live.png`, Buffer.from(shot.data, 'base64'));
   console.log('screenshot →', `${SHOT}-live.png`);
+}
+
+// ── 1b. Прод-сборка: заготовок нет вообще ────────────────────────
+if (PROD) {
+  await goto(BASE + '?demo=1');
+  await sleep(1200);
+  await evalJs(`document.querySelector('.sa-launch').click()`);
+  await sleep(2200);
+  const prodDemo = await evalJs(`(() => ({
+    chips: document.querySelectorAll('.sa-chip').length,
+    bubbles: [...document.querySelectorAll('.sa-bubble')].map((b) => b.textContent.trim()),
+  }))()`);
+  check(
+    'prod: ?demo=1 тоже идёт в живой API, заготовленных ответов нет',
+    prodDemo.chips === 0 && /^Здравствуйте/.test(prodDemo.bubbles[0] || ''),
+    `${prodDemo.bubbles.length} пузырей, чипов ${prodDemo.chips}`,
+  );
+
+  const failedProd = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failedProd.length}/${results.length} проверок зелёные (прод-сборка)`);
+  ws.close();
+  process.exit(failedProd.length ? 1 : 0);
 }
 
 // ── 2. Демо-сценарий на тех же данных: ?demo=1 ──────────────────

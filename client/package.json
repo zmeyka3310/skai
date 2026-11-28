@@ -4,11 +4,13 @@
   "version": "0.1.0",
   "type": "module",
   "description": "SKAI chat widget: Vue 3 UI + protobuf transport to the middleware",
+  "sideEffects": false,
   "scripts": {
     "build": "vite build",
+    "build:demo": "SKAI_DEMO=1 vite build --outDir dist-demo",
     "dev": "vite build --watch",
     "test": "node --test test/*.test.mjs",
-    "demo": "node dev/run.mjs"
+    "demo": "npm run build:demo && node dev/run.mjs"
   },
   "dependencies": {
     "lottie-web": "^5.13.0",

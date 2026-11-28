@@ -60,6 +60,15 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/voice-api/speak")
 
 `/voice-api/transcribe` and `/voice-api/speak` take `Authorization: Bearer <token from var/voice/api-token>`; do not put the token in browser code. The anonymous browser demo at `/voice-demo/` has its own call limits. To verify microphone and audio streaming, run the [synthetic browser call](../voice/README.md#run-a-call); that step uses live providers. Use `docker compose -f compose.yml -f compose.prod.yml logs voice voice-demo traefik` to troubleshoot startup. To roll back to a pre-voice release, stop and remove `voice-demo` and `voice` using the current Compose files before switching files and pinning the older SHA.
 
+### Live widget check
+
+The frontend image serves the same SkyNet page as the local stand and a bundle built by
+`npm run build`, i.e. **without** the demo engine: the widget talks to `/api` only. After
+deploying, open `https://<domain>/internet`, send a message and confirm the answer comes
+from the agent (an HTTP 200 `application/x-protobuf` reply from `/api/sendMessage`), not
+from local fixtures. `?demo=1` is a stand-only switch and does nothing in the published
+bundle.
+
 ### Admin dashboard
 
 1. Copy [`admin/.env.example`](../admin/.env.example) to `admin/.env`, restrict it with `chmod 600 admin/.env`, and set `NUXT_ADMIN_PASSWORD` (at least 12 characters, no default). The update script enables the admin profile when this file exists. For manual deploy, add `--profile admin` to the production Compose command above.

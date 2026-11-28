@@ -15,9 +15,11 @@ const props = defineProps({
 
 /* Два источника данных при одном и том же интерфейсе:
  *  - live (по умолчанию) — реальный API middleware: whoami / history / sendMessage;
- *  - demo — прежний сценарий на локальных фикстурах (карточки, чипы, форма),
- *    включается явно: window.__SKAI.mode = 'demo' или data-mode="demo". */
-const mode = props.config.mode === 'demo' ? 'demo' : 'live'
+ *  - demo — сценарий на локальных фикстурах (карточки, чипы, форма) для стенда.
+ * Демо-движок вшивается в бандл только при сборке с SKAI_DEMO=1 (`npm run build:demo`),
+ * поэтому задеплоенная страница физически не может отвечать заготовками. */
+const demoAvailable = typeof __SKAI_DEMO__ !== 'undefined' && __SKAI_DEMO__ === true
+const mode = demoAvailable && props.config.mode === 'demo' ? 'demo' : 'live'
 const isLive = mode === 'live'
 const transport = isLive ? createHttpTransport({ apiBase: props.config.apiBase || '/api' }) : null
 const operatorHref = props.config.operatorHref || texts.operator.href

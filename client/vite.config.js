@@ -5,7 +5,12 @@ import vue from '@vitejs/plugin-vue';
 // Хост-странице нужен только <script defer src=".../inject.js">.
 export default defineConfig({
   plugins: [vue()],
-  define: { 'process.env.NODE_ENV': '"production"' },
+  // Демо-движок с заготовленными ответами попадает в бандл только по флагу SKAI_DEMO=1
+  // (локальный стенд). Прод-сборка — только живой API.
+  define: {
+    'process.env.NODE_ENV': '"production"',
+    __SKAI_DEMO__: JSON.stringify(process.env.SKAI_DEMO === '1'),
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
