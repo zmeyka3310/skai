@@ -18,6 +18,7 @@ import { DshRuntime } from "./dsh.js";
 import {
   billing,
   bookVisit,
+  buildingKey,
   clearOutage,
   listOutages,
   listTariffs,
@@ -26,6 +27,7 @@ import {
   routerVerdict,
   saveOutages,
   setOutage,
+  uniqueBuildingKey,
   visitWindows,
 } from "./synth.js";
 import {
@@ -36,7 +38,11 @@ import {
   notifySkynet,
   recordSignal,
   saveSignals,
+  analyticsSignals,
+  signalSettings,
 } from "./signals.js";
+import { analyticsWriter } from "./analytics.js";
+import { conversationWriter } from "./conversations.js";
 import { CATEGORY, decodeDshMessage, decodeIngressMessage, encodeDshHistory, encodeIngressMessage } from "./wire.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -45,10 +51,28 @@ const PORT = Number(process.env.PORT ?? 8099);
 const HOST = process.env.HOST ?? "127.0.0.1";
 const DSH_HOME = process.env.SKAI_DSH_HOME ?? join(ROOT, "var", "dsh-home");
 const AGENT_CWD = process.env.AGENT_CWD ?? join(ROOT, "var", "agent-workspace");
-const VAR = join(ROOT, "var");
-const OUTAGES_FILE = join(VAR, "outages.json");
+const VAR = process.env.SKAI_VAR_DIR ?? join(ROOT, "var");
+const OUTAGES_FILE = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "outages.json");
 const SIGNALS_FILE = join(VAR, "signals.json");
 const SKYNET_OUTBOX = join(VAR, "skynet-outbox.jsonl");
+const stagedSignals = process.env.SKAI_ADMIN_DEMO_SIGNAL === "1";
+let lastConversationError = 0;
+const archive = conversationWriter(process.env.SKAI_ARCHIVE_CONVERSATIONS === "1" && process.env.DSH_API_TOKEN ? process.env.SKAI_CONVERSATIONS_DIR : null, () => {
+  if (Date.now() - lastConversationError > 60_000) {
+    lastConversationError = Date.now();
+    process.stderr.write("conversation archive write failed\n");
+  }
+});
+let lastAnalyticsError = 0;
+const analytics = analyticsWriter(process.env.SKAI_ANALYTICS_DIR, {
+  demo: stagedSignals,
+  onError() {
+    if (Date.now() - lastAnalyticsError > 60_000) {
+      lastAnalyticsError = Date.now();
+      process.stderr.write("analytics volume write failed\n");
+    }
+  },
+});
 const BOOT_PREFIX = ":"; // session ids are `${BOOT}:${uid}` or `${BOOT}:voice:${uid}`
 const BODY_LIMIT = 25 * 1024 * 1024;
 const BOOT = Date.now().toString(36);
@@ -105,9 +129,10 @@ const byUid = (uid) => {
   return sessions.get(key);
 };
 
-async function audit(record) {
+async function audit(record, outcome = null) {
   await mkdir(VAR, { recursive: true });
   await appendFile(join(VAR, "audit.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...record })}\n`);
+  await analytics.turn({ ...record, outcome });
 }
 
 function cannedFor(mode, intent, text) {
@@ -127,7 +152,7 @@ async function answer({ category, text, image, uid, state, channel = "chat" }) {
     // A call is one voice mode: no routing round, no canned replies, the agent answers.
     const startedAt = Date.now();
     const turn = await askAgent({ key: uid, mode: "VOICE", text, image, history: byUid(uid).history });
-    await audit({ kind: "voice_agent", uid, finishReason: turn.finishReason, agentMs: Date.now() - startedAt });
+    await audit({ kind: "voice_agent", uid, finishReason: turn.finishReason, agentMs: Date.now() - startedAt }, turn.error ? "error" : !turn.text?.trim() ? "empty" : null);
     return { text: turn.text, kind: "agent", mode: "VOICE", intent: null, deciderMs: 0, agentMs: Date.now() - startedAt };
   }
 
@@ -174,7 +199,7 @@ async function answer({ category, text, image, uid, state, channel = "chat" }) {
     finishReason: turn.finishReason,
     deciderMs: routeMs,
     agentMs: Date.now() - agentStarted,
-  });
+  }, turn.error ? "error" : !turn.text?.trim() ? "empty" : null);
   return {
     text: turn.text,
     kind: "agent",
@@ -214,6 +239,7 @@ async function handleMessage({ uid, category, text, image, media }) {
   if (category === "HUMAN") {
     await mkdir(VAR, { recursive: true });
     await appendFile(join(VAR, "crm.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), uid, text })}\n`);
+    await analytics.crm("chat");
     byUid(uid).history.push({ text, client: true }, { text: "Зову человека.", client: false });
     await audit({ kind: "handoff", uid, category });
     return { status: 200, body: { kind: "handoff", text: "Зову человека.", category } };
@@ -257,13 +283,16 @@ async function handleVoice({ uid, text }) {
     // The previous call ended with a handoff; the next utterance starts a new call.
     session.closed = false;
     session.history = [];
+    session.reportedProblem = false;
   }
   if (session.history.length === 0 && !text) {
     session.history.push({ text: VOICE_GREETING, client: false });
+    await analytics.turn({ kind: "voice_greeting" });
     return { status: 200, body: { kind: "greeting", text: VOICE_GREETING, channel: "voice" } };
   }
   if (!text) return { status: 400, body: { kind: "error", error: "empty_message", channel: "voice" } };
   session.history.push({ text, client: true });
+  if (looksLikeProblem(text)) session.reportedProblem = true;
 
   const askedForDetails = session.history.some((message) => message.text === VOICE_HANDOFF_ASK);
   if (askedForDetails || VOICE_HUMAN_RE.test(text)) {
@@ -276,6 +305,7 @@ async function handleVoice({ uid, text }) {
     // The description arrived: hand the call to a human with it.
     await mkdir(VAR, { recursive: true });
     await appendFile(join(VAR, "crm.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), uid, channel: "voice", text })}\n`);
+    await analytics.crm("voice");
     session.history.push({ text: VOICE_HANDOFF_DONE, client: false });
     session.closed = true;
     await audit({ kind: "voice_handoff", uid, text });
@@ -283,6 +313,8 @@ async function handleVoice({ uid, text }) {
   }
   if (VOICE_END_RE.test(text)) {
     session.history.push({ text: VOICE_CLOSING, client: false });
+    session.reportedProblem = false;
+    await analytics.turn({ kind: "voice_end" });
     return { status: 200, body: { kind: "end", text: VOICE_CLOSING, channel: "voice" } };
   }
 
@@ -325,6 +357,9 @@ function json(response, status, payload) {
 
 await loadOutages(OUTAGES_FILE);
 await loadSignals(SIGNALS_FILE);
+await analytics.start();
+await analytics.outages(listOutages());
+await analytics.signals(analyticsSignals(), signalSettings.threshold, signalSettings.windowHours);
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
@@ -377,7 +412,9 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === "POST" && url.pathname === "/v1/voice/message") {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
-      const result = await handleVoice({ uid: String(payload.uid ?? "voice"), text: String(payload.text ?? "").trim() });
+      const uid = `debug:${String(payload.uid ?? "voice")}`;
+      const text = String(payload.text ?? "").trim();
+      const result = await handleVoice({ uid, text });
       return json(response, result.status, result.body);
     }
     if (request.method === "POST" && url.pathname === "/v1/live/message") {
@@ -395,7 +432,7 @@ const server = createServer(async (request, response) => {
         }
       }
       const result = await handleMessage({
-        uid: payload.uid ?? "live",
+        uid: `debug:${String(payload.uid ?? "live")}`,
         category,
         text: payload.text,
         image: payload.image,
@@ -418,12 +455,14 @@ const server = createServer(async (request, response) => {
       }
       const outage = setOutage(payload);
       await saveOutages(OUTAGES_FILE);
+      await analytics.outages(listOutages());
       return json(response, 200, { outage, outages: listOutages() });
     }
     if (request.method === "DELETE" && url.pathname === "/v1/ops/outages") {
       const addressKey = url.searchParams.get("address_key") ?? undefined;
       const removed = clearOutage({ address_key: addressKey });
       await saveOutages(OUTAGES_FILE);
+      await analytics.outages(listOutages());
       return json(response, 200, { removed, outages: listOutages() });
     }
     if (request.method === "GET" && url.pathname.startsWith("/v1/facts/")) {
@@ -435,10 +474,18 @@ const server = createServer(async (request, response) => {
         const voiceUid = session.includes(":voice:") ? session.slice(session.indexOf(":voice:") + 7) : null;
         if (voiceUid && result.known) {
           const voiceSession = byUid(`voice:${voiceUid}`);
+          const houseKey = buildingKey(result.street, result.house);
+          if (stagedSignals) {
+            if (voiceSession.reportedProblem && args.apartment &&
+                await analytics.demoSignal(houseKey, signalSettings.threshold, signalSettings.windowHours)) {
+              voiceSession.reportedProblem = false;
+            }
+            return json(response, 200, result);
+          }
           const last = [...voiceSession.history].reverse().find((message) => message.client);
-          if (last && looksLikeProblem(last.text)) {
+          if (args.apartment && last && looksLikeProblem(last.text)) {
             const signal = recordSignal({
-              address_key: result.address_ref,
+              address_key: houseKey,
               street: result.street,
               house: result.house,
               apartment: args.apartment,
@@ -446,8 +493,10 @@ const server = createServer(async (request, response) => {
               note: last.text.slice(0, 200),
             });
             await saveSignals(SIGNALS_FILE);
+            await analytics.signals(analyticsSignals(), signalSettings.threshold, signalSettings.windowHours);
             if (signal.potential) {
               await notifySkynet(SKYNET_OUTBOX, { type: "potential_outage", ...signal.potential });
+              await analytics.notification({ ...signal.potential, address_key: houseKey });
               await audit({ kind: "potential_outage", uid: voiceUid, ...signal.potential });
               process.stderr.write(`potential outage: ${signal.potential.street} ${signal.potential.house} (${signal.potential.apartment_count} flats)\n`);
             }
@@ -465,6 +514,7 @@ const server = createServer(async (request, response) => {
       if (result.error) return json(response, 400, result);
       await mkdir(VAR, { recursive: true });
       await appendFile(join(VAR, "visits.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...result })}\n`);
+      await analytics.visit({ ...result, address_ref: uniqueBuildingKey(result.address_ref) });
       return json(response, 200, result);
     }
     if (request.method === "POST" && (url.pathname === "/v1/leads" || url.pathname === "/v1/incidents")) {
@@ -472,6 +522,7 @@ const server = createServer(async (request, response) => {
       const id = `${url.pathname.endsWith("leads") ? "lead" : "inc"}${Date.now().toString(36)}`;
       await mkdir(VAR, { recursive: true });
       await appendFile(join(VAR, "applications.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), id, kind: url.pathname, ...payload })}\n`);
+      await analytics.application(url.pathname, { ...payload, address_ref: uniqueBuildingKey(payload.address_ref) });
       return json(response, 200, { id, status: "created", kind: url.pathname.slice(4) });
     }
     if (!authorized(request)) {
@@ -507,6 +558,7 @@ const server = createServer(async (request, response) => {
         const reply = first && voiceTurn.body.kind !== "greeting"
           ? `${VOICE_GREETING} ${voiceTurn.body.text}`
           : voiceTurn.body.text;
+        await archive({ channel: "voice", uid: dshMessage.uid, input: text, reply });
         return protobuf(response, 200, encodeIngressMessage({ text: reply, client: false }));
       }
       const result = await handleMessage({
@@ -526,6 +578,7 @@ const server = createServer(async (request, response) => {
         category: CATEGORY[dshMessage.category],
         ...(lastTurns.get(String(dshMessage.uid)) ?? {}),
       };
+      await archive({ channel: "chat", uid: dshMessage.uid, input: text, reply: result.body.text });
       return protobuf(response, 200, encodeIngressMessage({ text: result.body.text, client: false }));
     }
     response.writeHead(404).end();

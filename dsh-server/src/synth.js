@@ -11,6 +11,7 @@ const streetNorm = (street) =>
     .trim();
 
 const key = (street, house) => `${streetNorm(street)}|${String(house).trim().toLowerCase()}`;
+export const buildingKey = key;
 
 const TYPE_WORDS = /(^|\s)(проспект|пр|улица|ул|переулок|пер|бульвар|б-р|набережная|наб|площадь|пл|шоссе|ш)(?=\s|$)/gu;
 const streetCore = (street) => streetNorm(street).replace(TYPE_WORDS, " ").replace(/\s+/g, " ").trim();
@@ -37,6 +38,7 @@ const HOUSE_LIST = [
   { street: "улица Рубинштейна", house: "7", area: "Центральный", status: "out_of_coverage", technology: null, max_mbps: null, eta: null },
 ];
 const HOUSES = new Map(HOUSE_LIST.map((house) => [key(house.street, house.house), house]));
+export const isKnownBuildingKey = value => HOUSES.has(value);
 
 const TARIFFS = [
   { id: "start-200", name: "Старт", mbps: 200, technology: "fiber", price: 450, promo: { price: 350, months: 3, scope: [key("Невский проспект", "28")] } },
@@ -111,6 +113,10 @@ export function clearOutage({ address_key } = {}) {
 
 const ref = (street, house) => `addr_${Buffer.from(key(street, house)).toString("base64url").slice(0, 12)}`;
 const byRef = (addressRef) => [...HOUSES.entries()].find(([k]) => ref(...k.split("|")) === addressRef);
+export function uniqueBuildingKey(addressRef) {
+  const matches = [...HOUSES.keys()].filter(k => ref(...k.split("|")) === addressRef);
+  return matches.length === 1 ? matches[0] : null;
+}
 
 export function lookupAddress({ street, house, apartment }) {
   const found = findHouse(street, house);
@@ -121,7 +127,7 @@ export function lookupAddress({ street, house, apartment }) {
   const tariffs = TARIFFS.filter((t) => houseInfo.status === "connected" && t.technology === houseInfo.technology && t.mbps <= houseInfo.max_mbps);
   return {
     known: true,
-    address_ref: ref(street, house),
+    address_ref: ref(houseInfo.street, houseInfo.house),
     ...houseInfo,
     apartment: apartment ?? null,
     skynet_router: ROUTERS.find((r) => r.skynet),

@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
+import { encodeDshMessage } from '../../dsh-server/src/wire.js'
+
+const project = fileURLToPath(new URL('../', import.meta.url))
+const temp = await mkdtemp(join(tmpdir(), 'skai-admin-smoke-'))
+const password = 'test-only-password'
+const children = []
+let browser
+const port = () => new Promise((resolve, reject) => {
+  const server = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = server.address()
+    server.close(() => resolve(port))
+  })
+  server.on('error', reject)
+})
+const run = (path, env) => {
+  const child = spawn(process.execPath, [resolve(project, path)], { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let output = ''
+  child.stdout.on('data', data => { output += data })
+  child.stderr.on('data', data => { output += data })
+  children.push({ child, logs: () => output })
+}
+async function wait(url) {
+  for (let i = 0; i < 80; i++) {
+    if (await fetch(url).then(r => r.ok).catch(() => false)) return
+    await delay(50)
+  }
+  throw new Error(`Service did not start: ${url}`)
+}
+
+try {
+  const adminPort = await port(), dshPort = await port()
+  const origin = `http://127.0.0.1:${adminPort}`
+  const dsh = `http://127.0.0.1:${dshPort}`
+  const api = `${origin}/admin/api`
+  const analytics = join(temp, 'analytics')
+  const conversations = join(temp, 'conversations')
+  const token = 'test-transport-token'
+  await mkdir(conversations)
+  const bin = join(temp, 'fake-dsh')
+  await writeFile(bin, `#!/bin/sh\nexec '${process.execPath}' '${join(project, 'test/fake-dsh.mjs')}'\n`, { mode: 0o700 })
+  run('../dsh-server/src/server.js', { PORT: String(dshPort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
+    SKAI_VAR_DIR: join(temp, 'private'), SKAI_OUTAGES_DIR: join(temp, 'state'), SKAI_ANALYTICS_DIR: analytics, SKAI_ADMIN_DEMO_SIGNAL: '1',
+    SKAI_CONVERSATIONS_DIR: conversations, SKAI_ARCHIVE_CONVERSATIONS: '1', DSH_API_TOKEN: token })
+  run('.output/server/index.mjs', { NITRO_PORT: String(adminPort), NITRO_HOST: '127.0.0.1', NUXT_ADMIN_PASSWORD: password,
+    NUXT_ANALYTICS_DIR: analytics, NUXT_SECURE_COOKIE: '0', NUXT_DEMO: '1', SKAI_CONVERSATIONS_DIR: conversations, SKAI_VIEW_CONVERSATIONS: '1', SKAI_STAFF_NETWORKS: '127.0.0.0/8' })
+  await wait(`${api}/health`)
+  await wait(`${dsh}/v1/ops/outages`)
+  const page = await fetch(`${origin}/admin`)
+  assert.equal(page.status, 200)
+  const html = await page.text()
+  assert.match(html, /Центр аналитики/)
+  const asset = html.match(/(?:href|src)="(\/admin\/_nuxt\/[^"<>]+\.js)"/)?.[1]
+  assert.ok(asset)
+  assert.equal((await fetch(`${origin}${asset}`)).status, 200)
+  assert.equal((await fetch(`${api}/insights`)).status, 401)
+  assert.equal((await fetch(`${api}/conversations`)).status, 401)
+  const login = originHeader => fetch(`${api}/login`, { method: 'POST', headers: { origin: originHeader, 'content-type': 'application/json' }, body: JSON.stringify({ password }) })
+  assert.equal((await login('http://other.example')).status, 403)
+  const entered = await login(origin)
+  assert.equal(entered.status, 200, await entered.clone().text())
+  const cookie = entered.headers.get('set-cookie')
+  assert.match(cookie, /Path=\/admin;.*HttpOnly;.*SameSite=Strict/i)
+  const headers = { cookie: cookie.split(';')[0] }
+  const insights = async () => (await fetch(`${api}/insights`, { headers })).json()
+  assert.equal((await insights()).network.demoAlert, null)
+  let pageView
+  if (process.env.SKAI_PLAYWRIGHT_MODULE) {
+    const { chromium } = await import(process.env.SKAI_PLAYWRIGHT_MODULE)
+    browser = await chromium.launch({ executablePath: process.env.SKAI_CHROME })
+    pageView = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+    await pageView.goto(`${origin}/admin/`)
+    await pageView.getByLabel('Пароль', { exact: true }).fill(password)
+    await pageView.getByRole('button', { name: 'Войти' }).click()
+    await pageView.getByText('Поток обращений').waitFor()
+    await pageView.getByRole('img', { name: /График обращений/ }).waitFor()
+    assert.equal(await pageView.getByText('НОВЫЙ СИГНАЛ ИЗ ЗВОНКА', { exact: false }).count(), 0)
+  }
+  const voice = (uid, text) => fetch(`${dsh}/v1/voice/message`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uid, text }) })
+  assert.equal((await voice('address-only-test', 'Проверьте адрес на Невском проспекте, дом 28, квартира 17')).status, 200)
+  assert.equal((await insights()).network.demoAlert, null)
+  assert.equal((await voice('demo-test', 'Не работает интернет')).status, 200)
+  assert.equal((await insights()).network.demoAlert, null)
+  assert.equal((await voice('demo-test', 'На Невском проспекте, дом 28, квартира 17, не работает интернет')).status, 200)
+  assert.equal((await fetch(`${dsh}/v1/live/message`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ uid: '101', text: 'Привет!', category: 'SALES' }) })).status, 200)
+  assert.deepEqual((await (await fetch(`${api}/conversations`, { headers })).json()).threads, [])
+  const transport = (category, uid, text, auth = token, target = dsh) => fetch(`${target}/sendMessage`, { method: 'POST', headers: { 'content-type': 'application/x-protobuf', ...(auth ? { authorization: `Bearer ${auth}` } : {}) }, body: encodeDshMessage({ category, uid, message: { text, client: true } }) })
+  assert.equal((await transport('SALES', 101n, 'Привет!', '')).status, 401)
+  const { decodeIngressMessage } = await import('../../dsh-server/src/wire.js')
+  const realChat = await transport('SALES', 101n, 'Привет!')
+  assert.equal(realChat.status, 200)
+  assert.match(decodeIngressMessage(Buffer.from(await realChat.arrayBuffer())).text, /Здравствуйте! Я Скай/)
+  assert.equal((await transport('VOICE', 103n, 'Не работает интернет')).status, 200)
+  const archiveList = await fetch(`${api}/conversations`, { headers })
+  assert.equal(archiveList.status, 200)
+  assert.equal(archiveList.headers.get('cache-control'), 'no-store')
+  const threads = (await archiveList.json()).threads
+  const chat = threads.find(thread => thread.channel === 'chat')
+  const detail = `${api}/conversations/${chat.id}`
+  assert.equal((await fetch(detail)).status, 401)
+  assert.equal((await (await fetch(detail, { headers })).json()).turns[0].user, 'Привет!')
+  const voiceThread = threads.find(thread => thread.channel === 'voice')
+  assert.match(JSON.stringify(await (await fetch(`${api}/conversations/${voiceThread.id}`, { headers })).json()), /не работает интернет/i)
+  assert.equal((await fetch(`${detail}?before=invalid`, { headers })).status, 400)
+  assert.equal((await insights()).network.demoAlert.address, 'невский проспект|28')
+  assert.deepEqual((await (await fetch(`${dsh}/v1/ops/potential-outages`)).json()).potential_outages, [])
+  assert.deepEqual((await (await fetch(`${dsh}/v1/ops/signals`)).json()).signals, [])
+  if (pageView) {
+    await pageView.getByRole('alert').filter({ hasText: 'Невский проспект, 28' }).waitFor({ timeout: 7500 })
+    if (process.env.SKAI_SCREENSHOT) await pageView.screenshot({ path: process.env.SKAI_SCREENSHOT, fullPage: true })
+    await pageView.setViewportSize({ width: 390, height: 844 })
+    await pageView.getByRole('button', { name: 'Сеть и аварии' }).click()
+    await pageView.getByText('Лента уведомлений').waitFor()
+    assert.ok(await pageView.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    await pageView.getByRole('button', { name: 'Диалоги', exact: true }).click()
+    await pageView.getByRole('button', { name: /^Чат · / }).click()
+    await pageView.getByText('Привет!', { exact: true }).waitFor()
+    console.log('Browser passed: login, charts, automatic alert, mobile navigation, and transcript rendering.')
+  }
+  assert.equal((await fetch(`${api}/logout`, { method: 'POST', headers: { ...headers, origin } })).status, 200)
+  assert.equal((await fetch(`${api}/insights`, { headers })).status, 401)
+  assert.equal((await fetch(detail, { headers })).status, 401)
+  const disabledPort = await port()
+  const disabledOrigin = `http://127.0.0.1:${disabledPort}`
+  run('.output/server/index.mjs', { NITRO_PORT: String(disabledPort), NITRO_HOST: '127.0.0.1', NUXT_ADMIN_PASSWORD: password,
+    NUXT_SECURE_COOKIE: '0', SKAI_CONVERSATIONS_DIR: conversations, SKAI_STAFF_NETWORKS: '127.0.0.0/8' })
+  await wait(`${disabledOrigin}/admin/api/health`)
+  const disabledLogin = await fetch(`${disabledOrigin}/admin/api/login`, { method: 'POST', headers: { origin: disabledOrigin, 'content-type': 'application/json' }, body: JSON.stringify({ password }) })
+  assert.equal((await disabledLogin.clone().json()).conversations, false)
+  assert.equal((await fetch(`${disabledOrigin}/admin/api/conversations`, { headers: { cookie: disabledLogin.headers.get('set-cookie').split(';')[0] } })).status, 404)
+  const restrictedOrigin = `http://127.0.0.1:${await port()}`
+  run('.output/server/index.mjs', { NITRO_PORT: new URL(restrictedOrigin).port, NITRO_HOST: '127.0.0.1', NUXT_ADMIN_PASSWORD: password,
+    NUXT_SECURE_COOKIE: '0', SKAI_CONVERSATIONS_DIR: conversations, SKAI_VIEW_CONVERSATIONS: '1', SKAI_STAFF_NETWORKS: '192.0.2.0/24', SKAI_ADMIN_TRAEFIK: '1', SKAI_ADMIN_PROXY_PEERS: '198.51.100.2/32' })
+  await wait(`${restrictedOrigin}/admin/api/health`)
+  const externalLogin = await fetch(`${restrictedOrigin}/admin/api/login`, { method: 'POST', headers: { origin: restrictedOrigin, 'content-type': 'application/json', 'x-real-ip': '192.0.2.5' }, body: JSON.stringify({ password }) })
+  const externalCookie = externalLogin.headers.get('set-cookie').split(';')[0]
+  assert.equal((await fetch(`${restrictedOrigin}/admin/api/insights`, { headers: { cookie: externalCookie } })).status, 200)
+  assert.equal((await fetch(`${restrictedOrigin}/admin/api/conversations/${chat.id}`, { headers: { cookie: externalCookie, 'x-real-ip': '192.0.2.5' } })).status, 404)
+  const noCapturePort = await port()
+  const noCapture = `http://127.0.0.1:${noCapturePort}`
+  run('../dsh-server/src/server.js', { PORT: String(noCapturePort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
+    SKAI_VAR_DIR: join(temp, 'private-disabled'), SKAI_CONVERSATIONS_DIR: conversations, DSH_API_TOKEN: token })
+  await wait(`${noCapture}/v1/ops/outages`)
+  assert.equal((await transport('SALES', 108n, 'Привет!', token, noCapture)).status, 200)
+  const { readdir } = await import('node:fs/promises')
+  assert.equal((await readdir(conversations)).length, 2)
+  console.log('Admin smoke passed: subpath assets, password login, protected transcripts, voice-triggered demo alert, and logout.')
+} catch (error) {
+  for (const child of children) console.error(child.logs())
+  throw error
+} finally {
+  await browser?.close()
+  for (const { child } of children) child.kill()
+  await rm(temp, { recursive: true, force: true })
+}

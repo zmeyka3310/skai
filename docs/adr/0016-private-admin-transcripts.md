@@ -1,0 +1,7 @@
+# ADR-0016 — Opt-in conversation archive for internal admin PoC
+
+- Status: implemented on the task branch; pending external review before merge.
+- Scope: an explicitly enabled internal PoC. The transcript endpoints require both the admin password session and a client from a configured staff/VPN CIDR. Fail closed for absent/invalid CIDRs or missing trusted proxy identity. There are no individual accounts or per-record scopes.
+- A separate private Docker volume archives the text DSH receives and the replies it returns on authenticated protobuf chat and voice turns. Debug routes do not write to the archive. This is an explicit exception to the default no-raw-history / finite retention requirements in `03-WALL` and `11-OPERATIONS`, only for this archive. It is not a change to the analytics, logs, public history route, prompts, or model input policies.
+- No media, audio, tool arguments/results, or legacy history backfill. The archive does not expire automatically; an operator must control access, backups, and manual disposal. Turning off collection or viewing does not delete data.
+- DSH and admin must each opt in. DSH writes; the admin container mounts read-only with authenticated no-store list/detail endpoints. The UI explicitly states that archives can contain personal information; no export endpoint and no content is added to SSR, browser storage, or dashboard charts. User-visible raw text is rendered as text, never HTML.

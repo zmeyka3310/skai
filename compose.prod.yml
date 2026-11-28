@@ -20,6 +20,20 @@ services:
     labels:
       com.centurylinklabs.watchtower.enable: "true"
       com.centurylinklabs.watchtower.scope: skai
+  admin:
+    build: !reset null
+    image: "${SKAI_IMAGE_PREFIX:?Set SKAI_IMAGE_PREFIX}-admin:${SKAI_IMAGE_TAG:?Set SKAI_IMAGE_TAG}"
+    restart: unless-stopped
+    environment:
+      SKAI_ADMIN_PROXY_PEERS: 172.30.244.2/32
+    networks: !override [admin-proxy]
+    labels:
+      traefik.docker.network: skai-admin-proxy
+      traefik.http.routers.skai-admin.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && (Path(`/admin`) || PathPrefix(`/admin/`))'
+      traefik.http.routers.skai-admin.entrypoints: websecure
+      traefik.http.routers.skai-admin.tls.certresolver: letsencrypt
+      com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: skai
   traefik:
     image: docker.io/library/traefik:v3.8.0
     restart: unless-stopped
@@ -30,6 +44,7 @@ services:
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.forwardedheaders.insecure=false
       - --certificatesresolvers.letsencrypt.acme.email=${TRAEFIK_ACME_EMAIL:?Set TRAEFIK_ACME_EMAIL}
       - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
       - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
@@ -37,8 +52,10 @@ services:
       - "80:80"
       - "443:443"
     networks:
-      - ingress
-      - logs
+      ingress: {}
+      logs: {}
+      admin-proxy:
+        ipv4_address: 172.30.244.2
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - traefik-acme:/letsencrypt
@@ -81,6 +98,13 @@ services:
       - ./deploy/.watchtower-docker:/config:ro
 
 networks:
+  admin-proxy:
+    name: skai-admin-proxy
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.244.0/28
+          ip_range: 172.30.244.8/29
   ingress:
     external: false
     name: skai-ingress

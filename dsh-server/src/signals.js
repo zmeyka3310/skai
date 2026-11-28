@@ -7,9 +7,11 @@
  */
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { buildingKey } from "./synth.js";
 
 const WINDOW_MS = Number(process.env.SIGNAL_WINDOW_HOURS ?? 24) * 60 * 60 * 1000;
 const THRESHOLD = Number(process.env.SIGNAL_APARTMENTS ?? 3);
+export const signalSettings = { threshold: THRESHOLD, windowHours: WINDOW_MS / 3_600_000 };
 
 const houses = new Map(); // address_key -> { street, house, apartments: Map<apartment, at>, flaggedAt }
 const potentials = [];
@@ -65,16 +67,25 @@ export function listSignals() {
   }));
 }
 
+export function analyticsSignals(now = Date.now()) {
+  return [...houses.values()].map((entry) => {
+    const times = [...entry.apartments.values()];
+    return { address_key: buildingKey(entry.street, entry.house), apartment_count: times.filter((at) => now - at <= WINDOW_MS).length,
+      observed_at: times.length ? new Date(Math.max(...times)).toISOString() : null,
+      flagged_at: entry.flaggedAt ? new Date(entry.flaggedAt).toISOString() : null };
+  });
+}
+
 export async function loadSignals(file) {
   try {
     const parsed = JSON.parse(await readFile(file, "utf8"));
     for (const item of parsed.houses ?? []) {
-      houses.set(item.address_key, {
-        street: item.street,
-        house: item.house,
-        apartments: new Map((item.apartments ?? []).map((flat) => [flat, Date.now()])),
-        flaggedAt: item.flagged_at ? Date.parse(item.flagged_at) : null,
-      });
+      const key = buildingKey(item.street, item.house);
+      const house = houses.get(key) ?? { street: item.street, house: item.house, apartments: new Map(), flaggedAt: null };
+      for (const flat of item.apartments ?? []) house.apartments.set(flat, Date.now());
+      const flag = Date.parse(item.flagged_at);
+      if (Number.isFinite(flag)) house.flaggedAt = house.flaggedAt === null ? flag : Math.min(house.flaggedAt, flag);
+      houses.set(key, house);
     }
     potentials.push(...(parsed.potentials ?? []));
   } catch {
