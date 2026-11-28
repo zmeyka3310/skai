@@ -3,9 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import protobuf from 'protobufjs';
-import { abortOnClose, fail, HttpError, json, mime, readRequest, readResponse, requireMime, streamPcm } from '../http.mjs';
+import { abortOnClose, fail, HttpError, json, mime, readRequest, readResponse, requireMime, streamMp3 } from '../http.mjs';
 import { isWav, maxWav } from '../wav.mjs';
-import { fitsSpeech, speechTimeoutMs } from './public/speech-limits.mjs';
 
 const pb = 'application/x-protobuf';
 const hour = 3_600_000;
@@ -20,7 +19,6 @@ const assets = new Map(await Promise.all([
   ['/visual.mjs', 'visual.mjs', 'text/javascript; charset=utf-8'],
   ['/capture.mjs', 'capture.mjs', 'text/javascript; charset=utf-8'],
   ['/audio.mjs', 'audio.mjs', 'text/javascript; charset=utf-8'],
-  ['/speech-limits.mjs', 'speech-limits.mjs', 'text/javascript; charset=utf-8'],
   ['/detector.mjs', 'detector.mjs', 'text/javascript; charset=utf-8'],
   ['/turns.mjs', 'turns.mjs', 'text/javascript; charset=utf-8'],
 ].map(async ([path, name, type]) => [path, { type, body: await readFile(new URL(`./public/${name}`, import.meta.url)) }])));
@@ -176,7 +174,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
           if (reply.client || typeof reply.text !== 'string' || !reply.text.trim()) throw new HttpError(502);
           call.deliveryUnknown = false;
           const text = spokenText(reply.text);
-          if (!text || !fitsSpeech(text)) throw new HttpError(502);
+          if (!text || Buffer.byteLength(text) > 6000) throw new HttpError(502);
           if (closed.aborted || callSignal.aborted) return;
           const replyId = randomUUID();
           call.pending = { id: replyId, text };
@@ -196,8 +194,8 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
       try {
         const audio = await request(`${voice}/speak`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
-        }, [signal], speechTimeoutMs + 5000);
-        await streamPcm(audio, res, signal);
+        }, [signal], 50_000);
+        await streamMp3(audio, res, signal);
       } finally {
         call.speech = undefined;
       }

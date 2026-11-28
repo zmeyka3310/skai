@@ -174,11 +174,13 @@ export function visual(canvas) {
   }
   return {
     state(next) { state = next; },
-    attach(context, source, playback) {
+    attach(context, source, audio) {
       try {
         mic = channel(context);
         source.connect(mic.node);
         out = channel(context);
+        const playback = context.createMediaElementSource(audio);
+        playback.connect(context.destination);
         playback.connect(out.node);
       } catch { mic = out = undefined; }
     },

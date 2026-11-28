@@ -1,4 +1,4 @@
-import { playPcm } from './audio.mjs';
+import { playMp3 } from './audio.mjs';
 import { turns } from './turns.mjs';
 import { visual } from './visual.mjs';
 
@@ -120,9 +120,9 @@ async function start() {
     muteOutput.gain.value = 0;
     const source = call.ctx.createMediaStreamSource(stream);
     source.connect(capture).connect(muteOutput).connect(call.ctx.destination);
-    call.playback = call.ctx.createGain();
-    call.playback.connect(call.ctx.destination);
-    scene.attach(call.ctx, source, call.playback);
+    // Media elements can be bound to only one AudioContext in their lifetime.
+    call.audio = new Audio();
+    scene.attach(call.ctx, source, call.audio);
     const opened = await fetch('/api/call', { method: 'POST', signal: call.controller.signal });
     if (!opened.ok) throw httpError(opened.status);
     const { callId, expiresAt } = await opened.json();
@@ -155,7 +155,7 @@ async function start() {
       play: async (replyId, signal, onPlaying) => {
         const response = await api('/api/speech', signal, { 'X-Reply-Id': replyId });
         if (!response.ok) throw httpError(response.status);
-        await playPcm(call.ctx, response, signal, onPlaying, call.playback);
+        await playMp3(call.audio, response, signal, onPlaying);
       },
     });
     capture.port.onmessage = ({ data }) => {

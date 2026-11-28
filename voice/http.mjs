@@ -1,6 +1,5 @@
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { maxSpeechBytes } from './demo/public/speech-limits.mjs';
 
 export const mime = (headers) => (headers?.split(';', 1)[0] ?? '').trim().toLowerCase();
 
@@ -60,16 +59,13 @@ export async function requireMime(response, ...types) {
   }
 }
 
-export async function streamPcm(response, res, signal) {
-  await requireMime(response, 'audio/pcm', 'application/octet-stream');
-  if (Number(response.headers.get('content-length')) > maxSpeechBytes) {
-    await response.body.cancel(); throw new HttpError(502);
-  }
+export async function streamMp3(response, res, signal) {
+  await requireMime(response, 'audio/mpeg', 'audio/mp3');
   let bytes = 0;
   const limit = new Transform({ transform(chunk, _, next) {
     bytes += chunk.length;
-    next(bytes > maxSpeechBytes ? new HttpError(502) : null, chunk);
+    next(bytes > 4 * 1024 * 1024 ? new HttpError(502) : null, chunk);
   } });
-  res.writeHead(200, { 'Content-Type': 'audio/pcm' });
+  res.writeHead(200, { 'Content-Type': 'audio/mpeg' });
   await pipeline(Readable.fromWeb(response.body), limit, res, { signal });
 }

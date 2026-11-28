@@ -1,45 +1,80 @@
-// Gemini raw speech: mono signed 16-bit little-endian PCM at 24 kHz.
-import { sampleRate, speechTimeoutMs } from './speech-limits.mjs';
-export async function playPcm(ctx, response, outerSignal, onPlaying, destination = ctx.destination) {
-  const signal = AbortSignal.any([outerSignal, AbortSignal.timeout(speechTimeoutMs + 10000)]);
-  const reader = response.body.getReader();
-  const active = new Set();
-  let next = 0, pending = new Uint8Array(), started = false, last;
+function event(target, type, signal, errorTarget = target) {
+  return new Promise((resolve, reject) => {
+    const clear = () => {
+      target.removeEventListener(type, done);
+      errorTarget.removeEventListener('error', error);
+      signal.removeEventListener('abort', abort);
+    };
+    const done = () => { clear(); resolve(); };
+    const error = () => { clear(); reject(new Error(`Audio ${type} failed`)); };
+    const abort = () => { clear(); reject(signal.reason); };
+    if (signal.aborted) return abort();
+    target.addEventListener(type, done, { once: true });
+    errorTarget.addEventListener('error', error, { once: true });
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
+export async function playMp3(audio, response, outerSignal, onPlaying) {
+  const cleanup = new AbortController();
+  const signal = AbortSignal.any([outerSignal, cleanup.signal, AbortSignal.timeout(120_000)]);
+  let url;
+  let reader;
   const stop = () => {
-    void reader.cancel().catch(() => {});
-    for (const source of active) source.stop();
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    if (url) URL.revokeObjectURL(url);
+    url = undefined;
+    if (reader) void reader.cancel().catch(() => {});
   };
   signal.addEventListener('abort', stop, { once: true });
+  audio.addEventListener('playing', onPlaying, { once: true });
   try {
-    for (;;) {
-      signal.throwIfAborted();
-      const { value, done } = await reader.read();
-      signal.throwIfAborted();
-      const bytes = new Uint8Array(pending.length + (value?.length ?? 0));
-      bytes.set(pending); if (value) bytes.set(value, pending.length);
-      if (!done && bytes.length < 2400) { pending = bytes; continue; }
-      if (done && bytes.length % 2) throw new Error('Truncated PCM sample');
-      const samples = Math.floor(bytes.length / 2);
-      pending = bytes.slice(samples * 2);
-      if (samples) {
-        const buffer = ctx.createBuffer(1, samples, sampleRate);
-        const values = buffer.getChannelData(0), view = new DataView(bytes.buffer);
-        for (let i = 0; i < samples; i++) values[i] = view.getInt16(i * 2, true) / 32768;
-        const source = ctx.createBufferSource();
-        source.buffer = buffer; source.connect(destination);
-        active.add(source);
-        last = new Promise(resolve => { source.onended = () => { active.delete(source); source.disconnect(); resolve(); }; });
-        next = Math.max(ctx.currentTime, next);
-        source.start(next); next += buffer.duration;
-        if (!started) { started = true; onPlaying(); }
-      }
-      if (done) break;
-    }
-    if (!started) throw new Error('Empty PCM audio');
-    await last;
     signal.throwIfAborted();
+    if (globalThis.MediaSource?.isTypeSupported('audio/mpeg') && response.body) {
+      const media = new MediaSource();
+      const opened = event(media, 'sourceopen', signal, audio);
+      url = URL.createObjectURL(media);
+      audio.src = url;
+      await opened;
+      const buffer = media.addSourceBuffer('audio/mpeg');
+      const finished = event(audio, 'ended', signal);
+      // Attach handlers immediately; a short or failed stream can settle while we are still reading.
+      void finished.catch(() => {});
+      reader = response.body.getReader();
+      let playing;
+      for (;;) {
+        const { value, done } = await reader.read();
+        signal.throwIfAborted();
+        if (done) break;
+        if (!value.length) continue;
+        buffer.appendBuffer(value);
+        await event(buffer, 'updateend', signal);
+        if (!playing && buffer.buffered.length && buffer.buffered.end(0) >= 0.10) {
+          playing = audio.play();
+          void playing.catch(() => cleanup.abort());
+        }
+      }
+      if (!buffer.buffered.length) throw new Error('Empty audio');
+      media.endOfStream();
+      await (playing ?? audio.play());
+      await finished;
+    } else {
+      const blob = await response.blob();
+      signal.throwIfAborted();
+      if (!blob.size) throw new Error('Empty audio');
+      url = URL.createObjectURL(blob);
+      audio.src = url;
+      const finished = event(audio, 'ended', signal);
+      void finished.catch(() => {});
+      await audio.play();
+      await finished;
+    }
   } finally {
+    audio.removeEventListener('playing', onPlaying);
+    if (!signal.aborted) cleanup.abort();
+    else if (url) stop();
     signal.removeEventListener('abort', stop);
-    stop(); reader.releaseLock();
   }
 }

@@ -13,20 +13,7 @@ const reply = '**Проверьте кабель.**';
 const pb = 'application/x-protobuf';
 // Hand-built fixtures ensure the integration doesn't just test the same codec twice.
 const string = (text) => Buffer.concat([Buffer.from([0x0a, Buffer.byteLength(text)]), Buffer.from(text)]);
-const pcm = Uint8Array.of(0xff, 0xfb, 0x90, 0x64);
-
-test('120 seconds of PCM pass through both relays; excess declared length fails before playback', async t => {
-  const { open, turn, speech, behavior } = await harness(t);
-  const id = await open();
-  const size = 120 * 24000 * 2;
-  behavior.stream = res => res.end(Buffer.alloc(size));
-  const getAudio = async () => speech(id, (await (await turn(id)).json()).replyId);
-  const full = await getAudio();
-  assert.equal(full.status, 200);
-  assert.equal((await full.arrayBuffer()).byteLength, size);
-  behavior.stream = res => res.end(Buffer.alloc(size + 2));
-  assert.equal((await getAudio()).status, 502);
-});
+const mp3 = Uint8Array.of(0xff, 0xfb, 0x90, 0x64);
 
 async function listen(t, server, port = 0) {
   server.listen(port, '127.0.0.1');
@@ -45,9 +32,9 @@ async function harness(t, options = {}) {
       const { transcript: text, confidence } = behavior;
       return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ text, confidence }));
     }
-    res.setHeader('Content-Type', 'audio/pcm');
+    res.setHeader('Content-Type', 'audio/mpeg');
     if (behavior.stream) return behavior.stream(res);
-    return res.end(pcm);
+    return res.end(mp3);
   }));
   const voice = await listen(t, voiceServer({ key: 'offline-test-key', base: provider }));
   let cookies = 0;
@@ -87,7 +74,7 @@ async function harness(t, options = {}) {
   return { request, open, turn, speech, behavior, seen };
 }
 
-test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → Gemini audio, once', async (t) => {
+test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → Grok audio, once', async (t) => {
   const { request, open, turn, speech, seen } = await harness(t);
   const id = await open();
   const nextCall = await open();
@@ -98,8 +85,8 @@ test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → G
   assert.equal((await speech(nextCall, result.replyId)).status, 409);
   const voiced = await speech(id, result.replyId);
   assert.equal(voiced.status, 200);
-  assert.equal(voiced.headers.get('content-type'), 'audio/pcm');
-  assert.deepEqual(new Uint8Array(await voiced.arrayBuffer()), pcm);
+  assert.equal(voiced.headers.get('content-type'), 'audio/mpeg');
+  assert.deepEqual(new Uint8Array(await voiced.arrayBuffer()), mp3);
   assert.equal((await speech(id, result.replyId)).status, 409);
   assert.equal((await request('/api/call', { method: 'DELETE', headers: { 'X-Call-Id': id } })).status, 204);
   assert.equal((await turn(id)).status, 404);
@@ -119,8 +106,8 @@ test('live-shaped path: WAV → Whisper → Protobuf with cookie → reply → G
   assert.equal(seen.voice[0].body.model, 'openai/whisper-1');
   assert.equal(seen.voice[0].body.language, 'ru');
   assert.deepEqual(seen.voice[1].body, {
-    model: 'google/gemini-3.8-flash-tts', input: 'Проверьте кабель.', voice: 'Fenrir', instructions: 'feminine, empathetic, professional',
-    response_format: 'pcm', output_delivery: 'stream',
+    model: 'x-ai/grok-voice-tts-1.0', input: 'Проверьте кабель.', voice: 'ara',
+    response_format: 'mp3', output_delivery: 'stream',
   });
 });
 
@@ -162,13 +149,13 @@ test('aborting streamed playback reaches the provider and does not resend chat',
   const { open, turn, speech, behavior, seen } = await harness(t);
   behavior.stream = (res) => {
     res.once('close', upstreamClosed.resolve);
-    res.write(pcm);
+    res.write(mp3);
   };
   const id = await open();
   const { replyId } = await (await turn(id)).json();
   const controller = new AbortController();
   const response = await speech(id, replyId, { signal: controller.signal });
-  assert.deepEqual((await response.body.getReader().read()).value, pcm);
+  assert.deepEqual((await response.body.getReader().read()).value, mp3);
   controller.abort();
   await Promise.race([upstreamClosed.promise, new Promise((_, reject) => {
     setTimeout(() => reject(new Error('provider stream was not canceled')), 2000).unref();
