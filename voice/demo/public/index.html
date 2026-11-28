@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Звонок Скаю</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <main id="card" data-state="idle">
+    <header><span class="badge">SKAI / ГОЛОСОВОЕ ДЕМО</span><h1>Звонок Скаю</h1></header>
+    <div class="orb" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+    <p id="status" role="status">Готов к звонку</p>
+    <p class="hint">Говорите как обычно. Чтобы перебить Ская, просто начните говорить.</p>
+    <button id="start" class="primary">Начать звонок</button>
+    <div id="controls" hidden>
+      <button id="mute" aria-pressed="false" disabled>Выключить микрофон</button>
+      <button id="cut" disabled>Прервать ответ</button>
+      <button id="hangup" class="hangup">Завершить звонок</button>
+    </div>
+    <p id="notice" aria-live="polite"></p>
+    <footer>Только для тестовых сценариев: речь отправляется в OpenRouter, текст — в действующий сервис Skai. Не сообщайте личные данные.</footer>
+    <audio id="speech" preload="none"></audio>
+  </main>
+</body>
+</html>
