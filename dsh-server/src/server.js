@@ -628,10 +628,13 @@ const server = createServer(async (request, response) => {
           response.setHeader('set-cookie', `skai_console=${sessionId}; HttpOnly; SameSite=Strict; Path=/v1/live/middleware`);
         }
         const startedAt = Date.now();
+        const media = typeof payload.image === "string" && payload.image
+          ? Buffer.from(payload.image.replace(/^data:[^;]+;base64,/u, ""), "base64")
+          : undefined;
         const sent = await fetch(`${MIDDLEWARE_BASE}/sendMessage`, {
           method: "POST",
           headers: { "content-type": "application/x-protobuf", accept: "application/x-protobuf", cookie },
-          body: encodeIngressMessage({ text, client: true }),
+          body: encodeIngressMessage({ text, client: true, media }),
           redirect: "error",
         });
         const bytes = Buffer.from(await sent.arrayBuffer());
@@ -846,11 +849,13 @@ const server = createServer(async (request, response) => {
       const category = CATEGORY[dshMessage.category];
       const text = dshMessage.message.text.trim();
       const media = dshMessage.message.media;
-      if (media && process.env.SKAI_LIVE_CHAT_PHOTOS !== '1') return response.writeHead(409).end();
-      if (media && (!text || media.length < 4 || media.length > 900 * 1024 ||
-        media[0] !== 0xff || media[1] !== 0xd8 || media[2] !== 0xff)) {
-        return response.writeHead(400).end();
-      }
+      const imageKind = media && media.length >= 4
+        ? (media[0] === 0xff && media[1] === 0xd8 && media[2] === 0xff && "image/jpeg")
+        || (media[0] === 0x89 && media[1] === 0x50 && media[2] === 0x4e && media[3] === 0x47 && "image/png")
+        || (media.subarray(0, 4).toString("ascii") === "RIFF" && media.subarray(8, 12).toString("ascii") === "WEBP" && "image/webp")
+        || (media.subarray(0, 3).toString("ascii") === "GIF" && "image/gif")
+        : null;
+      if (media && (!text || !imageKind || media.length > 900 * 1024)) return response.writeHead(400).end();
       if (media && category === "VOICE") return response.writeHead(409).end();
       // middleware marks a call with `x-skai-channel: voice`; categories stay in the message,
       // so the header is what actually routes the turn to the voice flow.
