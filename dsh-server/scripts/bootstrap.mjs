@@ -112,6 +112,11 @@ const patch = [
   "  config:",
   "    apiBase: http://127.0.0.1:8099",
   ...DISABLED.flatMap((id) => [`- id: ${id}`, "  disabled: true"]),
+  // Evaluated by DSH at runtime, not at image build time. Local persistence is separate.
+  ...["session-log-deepseek", "plugin-package-inventory-deepseek"].flatMap((id) => [
+    `- id: ${id}`,
+    `  disabled: !!js "process.env.SKAI_OPENROUTER_MESSAGES === '1'"`,
+  ]),
 ].join("\n");
 await writeFile(join(dir, "cordis.patch.yml"), `${patch}\n`);
 process.stderr.write(`profile ${PROFILE} ready (one runtime for all modes)\n`);

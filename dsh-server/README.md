@@ -162,7 +162,32 @@ DSH_INFERENCE_BASE_URL=https://openrouter.ai/api
 
 На `https://openrouter.ai` стандартной моделью будет `deepseek/deepseek-v4-flash`.
 Если уже задан `DSH_MODEL`, он имеет приоритет и должен содержать ID модели OpenRouter.
+Для этого маршрута `deepseek-official` отключает thinking, ограничивает ответ до 4096 токенов
+и не отправляет поля `dsh_session_log` / `dsh_plugin_packages`. В Docker-образе OpenRouter
+также может передавать `null` в необязательных счётчиках кеша потокового ответа: это значение
+означает «не сообщено», поэтому не стирает ранее полученный счётчик. Явный `0` учитывается;
+некорректные числа и строки по-прежнему отклоняются. Локальное сохранение сессий продолжает
+работать внутри контейнера (это не гарантия восстановления диалога после его пересоздания);
+настройки и проверка ответов при прямом подключении к DeepSeek не меняются.
+Нужно собрать и развернуть новый образ: он содержит обновлённый профиль. После обновления
+проверьте новый диалог, включая запрос тарифа с тестовым адресом (вызов инструмента и финальный ответ).
 Этот параметр меняет только инференс агента, не локальный decider и не URL классификатора middleware.
+
+Проверки совместимости на собранном образе, без ключей и доступа к сети:
+
+```sh
+docker run --rm -i --network none --entrypoint node skai-dsh-server:local --input-type=module \
+  < dsh-server/scripts/test-provider-usage.mjs
+docker run --rm -i --network none --entrypoint node skai-dsh-server:local --input-type=module \
+  < dsh-server/scripts/test-native-provider.mjs
+docker run --rm -i --network none -e SKAI_TEST_OPENROUTER=1 --entrypoint node \
+  skai-dsh-server:local --input-type=module < dsh-server/scripts/test-native-provider.mjs
+```
+
+Проверки SDK гоняют настоящий рантайм через локальную заглушку Messages: в режиме DeepSeek
+поля платформы сохранены, а в режиме OpenRouter не отправляются. Для живого теста OpenRouter отправьте
+`SALES` через `scripts/selftest.mjs` и проверьте содержательный ответ и `finishReason: completed`
+в `var/audit.jsonl` внутри контейнера: HTTP 200 сам по себе не отличает ответ от fallback.
 
 ## Запуск
 

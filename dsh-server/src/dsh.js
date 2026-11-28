@@ -13,9 +13,9 @@ export class DshRuntime {
     this.provider = provider ?? process.env.DSH_PROVIDER ?? "deepseek-official";
     this.inferenceBaseUrl = process.env.DSH_INFERENCE_BASE_URL?.trim() || undefined;
     const effectiveBaseUrl = this.inferenceBaseUrl ?? process.env.DEEPSEEK_BASE_URL;
-    const isOpenRouter = this.provider === "deepseek-official" &&
-      effectiveBaseUrl && URL.canParse(effectiveBaseUrl) && new URL(effectiveBaseUrl).origin === "https://openrouter.ai";
-    this.model = model ?? process.env.DSH_MODEL ?? (isOpenRouter ? "deepseek/deepseek-v4-flash" : "deepseek-flash");
+    this.openRouterMessages = this.provider === "deepseek-official" &&
+      URL.canParse(effectiveBaseUrl ?? "") && new URL(effectiveBaseUrl).origin === "https://openrouter.ai";
+    this.model = model ?? process.env.DSH_MODEL ?? (this.openRouterMessages ? "deepseek/deepseek-v4-flash" : "deepseek-flash");
     this.nextId = 1;
     this.pending = new Map();
     this.waiters = new Map();
@@ -34,6 +34,7 @@ export class DshRuntime {
           ...(this.inferenceBaseUrl ? { DEEPSEEK_BASE_URL: this.inferenceBaseUrl } : {}),
           DSH_HOME: this.dshHome,
           DSH_TOOLS_MODE: "native",
+          SKAI_OPENROUTER_MESSAGES: this.openRouterMessages ? "1" : "0",
         },
         stdio: ["pipe", "pipe", "pipe"],
       });
@@ -49,6 +50,8 @@ export class DshRuntime {
         cwd: this.cwd,
         provider: this.provider,
         model: this.model,
+        // DeepSeek sends enabled thinking without the budget OpenRouter expects.
+        ...(this.openRouterMessages ? { reasoningEffort: "off", maxTokens: 4096 } : {}),
         approvalRequests: false,
         capabilities: { userQuestions: false },
       }).then(resolve, reject);

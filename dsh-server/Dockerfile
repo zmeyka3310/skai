@@ -10,6 +10,8 @@ ENV DSH_BIN=/usr/local/bin/dsh \
 
 COPY --chown=node:node package.json ./
 COPY --chown=node:node mode-plugin/index.js mode-plugin/package.json mode-plugin/cordis.patch.yml ./mode-plugin/
+COPY scripts/patch-dsh-openrouter.mjs scripts/test-provider-usage.mjs ./scripts/
+RUN node scripts/patch-dsh-openrouter.mjs && node --test scripts/test-provider-usage.mjs
 COPY --chown=node:node scripts/bootstrap.mjs ./scripts/
 COPY --chown=node:node src/*.js ./src/
 RUN chown node:node /app
