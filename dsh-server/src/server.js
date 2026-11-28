@@ -654,6 +654,14 @@ const server = createServer(async (request, response) => {
         return json(response, 200, { kind: "error", text: `middleware: ${error.message}`, source: "middleware" });
       }
     }
+    if (request.method === "POST" && url.pathname === "/v1/voice/start") {
+      // Played as soon as the call is answered: seed the greeting into the call history.
+      const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
+      const key = `voice:${String(payload.uid ?? "voice")}`;
+      const session = byUid(key);
+      if (!session.history.length) session.history.push({ text: VOICE_GREETING, client: false });
+      return json(response, 200, { kind: "greeting", text: VOICE_GREETING, channel: "voice" });
+    }
     if (request.method === "POST" && url.pathname === "/v1/voice/message") {
       const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
       const uid = `debug:${String(payload.uid ?? "voice")}`;
