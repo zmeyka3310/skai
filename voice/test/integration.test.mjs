@@ -176,7 +176,9 @@ test('aborting streamed playback reaches the provider and does not resend chat',
 
 for (const complete of [true, false]) test(`barge-in excerpt uses ${complete ? 'full duration' : 'estimated duration'} and is consumed on chat acceptance`, async t => {
   const words = Array.from({ length: 30 }, (_, i) => `word${i + 1}`);
-  const { open, turn, speech, request, behavior, seen } = await harness(t, { behavior: { reply: words.join(' ') } });
+  const events = [];
+  const original = `**${words.join(' ')}**`;
+  const { open, turn, speech, request, behavior, seen } = await harness(t, { behavior: { reply: original }, limits: { trace: event => events.push(event) } });
   const id = await open();
   const { replyId } = await (await turn(id)).json();
   await (await speech(id, replyId)).arrayBuffer();
@@ -189,6 +191,10 @@ for (const complete of [true, false]) test(`barge-in excerpt uses ${complete ? '
   const end = complete ? 12 : 15;
   const note = `(INTERRUPT) [Воспроизведено ${complete ? '40' : 'примерно 50'}%. Примерно до слов: «${words.slice(end - 10, end).join(' ')}».]\n`;
   const sends = seen.middleware.filter(x => x.url.endsWith('/sendMessage'));
+  assert.deepEqual(events.filter(e => e.stage === 'agent_input').map(e => [e.turn, e.interrupt_context, e.text]),
+    [[1, null, transcript], [2, note, note + transcript], [3, null, transcript]]);
+  assert.deepEqual(events.filter(e => e.turn === 1).map(e => [e.stage, e.text]),
+    [['recognized', transcript], ['agent_input', transcript], ['agent_response', original], ['tts_input', words.join(' ')]]);
   assert.deepEqual(sends.map(x => x.body), ['', note, ''].map(prefix => Buffer.concat([string(prefix + transcript), Buffer.from([16, 1])])));
 });
 

@@ -65,7 +65,7 @@ function interruptionNote(headers, spoken) {
   return `${marker}[Воспроизведено ${duration ? '' : 'примерно '}${Math.round(fraction * 100)}%. ${excerpt ? `Примерно до слов: «${excerpt}».` : 'До конца первого слова.'}]\n`;
 }
 
-export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, now = Date.now,
+export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, now = Date.now, trace,
   callLimit = 12, requestLimit = 120, turnLimit = 16 }) {
   const local = new URL(origin);
   if (local.protocol !== 'http:' || local.hostname !== '127.0.0.1' || local.origin !== origin) throw new Error('Invalid demo origin');
@@ -75,6 +75,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
   const takeCall = budget(callLimit, now);
   const takeVoice = budget(requestLimit, now);
   let opening = 0;
+  let callSequence = 0;
 
   const disconnect = (id, call) => {
     calls.delete(id);
@@ -128,7 +129,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
           if (closed.aborted) return;
           const id = randomUUID();
           const expires = now() + callLifetime;
-          calls.set(id, { cookie, expires, turns: 0, controller: new AbortController() });
+          calls.set(id, { cookie, expires, sequence: ++callSequence, turns: 0, controller: new AbortController() });
           return json(res, 201, { callId: id, expiresAt: expires });
         } finally {
           opening--;
@@ -144,6 +145,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
       }
 
       const callSignal = call.controller.signal;
+      const log = (stage, text, extra) => trace?.({ call: call.sequence, turn: call.turns, stage, text, ...extra });
       if (endpoint === 'POST /api/turn') {
         if (call.busy) throw new HttpError(409);
         if (call.deliveryUnknown) throw new HttpError(410);
@@ -166,6 +168,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
           await requireMime(transcribed, 'application/json');
           const value = JSON.parse(await readResponse(transcribed, 16_000));
           if (typeof value?.text !== 'string' || !value.text.trim() || Buffer.byteLength(value.text) > 6000) throw new HttpError(502);
+          log('recognized', value.text);
 
           // Once submitted, dropping the browser response must not unlock a concurrent chat send.
           if (closed.aborted || callSignal.aborted) return;
@@ -173,9 +176,11 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
           // it before forwarding or we successfully received its complete protobuf reply.
           call.deliveryUnknown = true;
           const prefix = interruptionNote(req.headers, call.lastSpoken);
+          const input = prefix + value.text.trim();
+          log('agent_input', input, { interrupt_context: prefix || null });
           const sent = await request(`${middleware}/sendMessage`, {
             method: 'POST', headers: { 'Content-Type': pb, Accept: pb, Cookie: call.cookie },
-            body: message.encode({ text: prefix + value.text.trim(), client: true }).finish(),
+            body: message.encode({ text: input, client: true }).finish(),
           }, [callSignal], 175_000);
           if ([401, 422, 429, 504].includes(sent.status)) {
             await sent.body?.cancel();
@@ -186,6 +191,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
           await requireMime(sent, pb, 'application/protobuf');
           const reply = message.decode(await readResponse(sent, 24_000));
           if (reply.client || typeof reply.text !== 'string' || !reply.text.trim()) throw new HttpError(502);
+          log('agent_response', reply.text);
           call.deliveryUnknown = false;
           if (prefix) call.lastSpoken.marked = true;
           const text = spokenText(reply.text);
@@ -208,6 +214,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
       call.speech = speech;
       const signal = AbortSignal.any([closed, callSignal, speech.signal]);
       try {
+        log('tts_input', text);
         const audio = await request(`${voice}/speak`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
         }, [signal], 50_000);
@@ -234,6 +241,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     demoServer({
       origin, middlewareUrl: process.env.MIDDLEWARE_URL ?? 'https://skai.hudalla.dev/api',
       voiceUrl: process.env.VOICE_URL ?? 'http://voice:8080',
+      trace: process.env.VOICE_DEMO_TRACE === '1' ? event => console.log(JSON.stringify(event)) : undefined,
     }).listen(port, process.env.DEMO_HOST ?? '127.0.0.1', () => console.log(`Skai voice demo: ${origin}`));
   } catch {
     console.error('Invalid demo origin, port, or upstream URL configuration.');

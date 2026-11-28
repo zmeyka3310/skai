@@ -8,6 +8,7 @@ services:
     environment:
       DEMO_HOST: "0.0.0.0"
       DEMO_PORT: "3040"
+      VOICE_DEMO_TRACE: "${VOICE_DEMO_TRACE:-0}"
       DEMO_ORIGIN: "http://127.0.0.1:${VOICE_DEMO_PORT:-3040}"
       MIDDLEWARE_URL: "${VOICE_DEMO_MIDDLEWARE_URL:-https://skai.hudalla.dev/api}"
       VOICE_URL: http://voice:8080
