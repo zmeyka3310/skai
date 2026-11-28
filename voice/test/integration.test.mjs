@@ -146,7 +146,7 @@ test('chat stays sequential, propagates status only, and will not replay or cont
 
 test('aborting streamed playback reaches the provider and does not resend chat', async (t) => {
   const upstreamClosed = Promise.withResolvers();
-  const { open, turn, speech, behavior, seen } = await harness(t);
+  const { open, turn, speech, request, behavior, seen } = await harness(t);
   behavior.stream = (res) => {
     res.once('close', upstreamClosed.resolve);
     res.write(mp3);
@@ -162,6 +162,11 @@ test('aborting streamed playback reaches the provider and does not resend chat',
   })]);
   assert.equal(seen.middleware.filter(({ url }) => url === '/api/sendMessage').length, 1);
   assert.equal(seen.voice.length, 2);
+  const followup = await request('/api/turn', { headers: { 'Content-Type': 'audio/wav', 'X-Call-Id': id, 'X-Speech-Interrupt': '1' }, body: audio });
+  assert.equal(followup.status, 200);
+  const messages = seen.middleware.filter(({ url }) => url === '/api/sendMessage');
+  assert.equal(messages.length, 2);
+  assert.deepEqual(messages[1].body, Buffer.concat([string(`(INTERRUPT) ${transcript}`), Buffer.from([0x10, 1])]));
 });
 
 test('422 keeps the call available and quotas run before opening more provider requests', async (t) => {

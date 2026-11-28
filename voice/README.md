@@ -15,6 +15,8 @@ Use `VOICE_DEMO_PORT` in the root env or shell to change the loopback port. `VOI
 
 ## Boundaries and contracts
 
+When the caller speaks over audible reply playback, the browser stops it immediately and sets `X-Speech-Interrupt: 1` on the next `/api/turn`. The demo sends the accepted transcript to Skai as `(INTERRUPT) <caller words>` in one ordinary client message: the previous reply may not have been heard in full. Unclear speech keeps the marker pending until a turn succeeds. Manual stops, speech during synthesis or thinking, and ordinary follow-ups do not create a marker. The marker itself never triggers a send or goes to the speech providers.
+
 | Boundary | Contract |
 | --- | --- |
 | Browser → demo | Same-origin localhost only. `POST /api/call` opens a call and returns its local ID and expiry time; `DELETE /api/call` hangs up. `POST /api/turn` accepts one finished mono 16 kHz PCM WAV. `POST /api/speech` streams audio for one server-issued reply ID, once. A random local call ID goes in `X-Call-Id`; the reply ID goes in `X-Reply-Id`. The browser gets statuses and reply IDs, not chat text or the middleware token. |

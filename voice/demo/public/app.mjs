@@ -147,8 +147,10 @@ async function start() {
     });
     call.turns = turns({
       state: (state) => show(call, state), problem: (error, stage) => problem(call, error, stage),
-      send: async (audio) => {
-        const response = await api('/api/turn', call.controller.signal, { 'Content-Type': 'audio/wav' }, audio);
+      send: async (audio, interrupted) => {
+        const headers = { 'Content-Type': 'audio/wav' };
+        if (interrupted) headers['X-Speech-Interrupt'] = '1';
+        const response = await api('/api/turn', call.controller.signal, headers, audio);
         if (response.status !== 200) throw httpError(response.status);
         return (await response.json()).replyId;
       },

@@ -159,9 +159,10 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
           // After dispatch, assume the chat may have run unless middleware explicitly rejected
           // it before forwarding or we successfully received its complete protobuf reply.
           call.deliveryUnknown = true;
+          const prefix = req.headers['x-speech-interrupt'] === '1' ? '(INTERRUPT) ' : '';
           const sent = await request(`${middleware}/sendMessage`, {
             method: 'POST', headers: { 'Content-Type': pb, Accept: pb, Cookie: call.cookie },
-            body: message.encode({ text: value.text.trim(), client: true }).finish(),
+            body: message.encode({ text: prefix + value.text.trim(), client: true }).finish(),
           }, [callSignal], 175_000);
           if ([401, 422, 429, 504].includes(sent.status)) {
             await sent.body?.cancel();
