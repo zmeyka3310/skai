@@ -48,7 +48,7 @@ errors = []
 if "admin" in services and len(services["admin"].get("environment", {}).get("NUXT_ADMIN_PASSWORD") or "") < 12:
     errors.append("Set NUXT_ADMIN_PASSWORD (at least 12 characters) in admin/.env.")
 admin = services.get("admin", {}).get("environment", {})
-if admin.get("SKAI_VIEW_DEMO_CONVERSATIONS") != "1" and admin.get("SKAI_VIEW_CONVERSATIONS") == "1":
+if admin.get("SKAI_VIEW_DEMO_CONVERSATIONS", admin.get("SKAI_DEMO_CHAT_ARCHIVE")) != "1" and admin.get("SKAI_VIEW_CONVERSATIONS") == "1":
     try:
         networks = (admin.get("SKAI_STAFF_NETWORKS") or "").split(",")
         if any("/" not in value or ipaddress.ip_network(value.strip(), strict=False).prefixlen == 0 for value in networks):

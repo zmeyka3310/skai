@@ -66,6 +66,7 @@ services:
     environment:
       NUXT_ANALYTICS_DIR: /data/analytics
       SKAI_CONVERSATIONS_DIR: /data/conversations
+      SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-1}"
       SKAI_DEMO_CONVERSATIONS_DIR: /data/demo-conversations
       NUXT_SECURE_COOKIE: "1"
       SKAI_ADMIN_TRAEFIK: "1"

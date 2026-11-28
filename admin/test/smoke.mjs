@@ -171,7 +171,8 @@ try {
   const disabledPort = await port()
   const disabledOrigin = `http://127.0.0.1:${disabledPort}`
   run('.output/server/index.mjs', { NITRO_PORT: String(disabledPort), NITRO_HOST: '127.0.0.1', NUXT_ADMIN_PASSWORD: password,
-    NUXT_SECURE_COOKIE: '0', SKAI_CONVERSATIONS_DIR: conversations, SKAI_STAFF_NETWORKS: '127.0.0.0/8' })
+    NUXT_SECURE_COOKIE: '0', SKAI_CONVERSATIONS_DIR: conversations, SKAI_STAFF_NETWORKS: '127.0.0.0/8',
+    SKAI_DEMO_CHAT_ARCHIVE: '0', SKAI_DEMO_CONVERSATIONS_DIR: join(temp, 'demo-conversations') })
   await wait(`${disabledOrigin}/admin/api/health`)
   const disabledLogin = await fetch(`${disabledOrigin}/admin/api/login`, { method: 'POST', headers: { origin: disabledOrigin, 'content-type': 'application/json' }, body: JSON.stringify({ password }) })
   assert.equal((await disabledLogin.clone().json()).conversations, false)
@@ -215,7 +216,7 @@ try {
   assert.equal((await transport('VOICE', 803n, 'Не работает интернет', token, demoDsh)).status, 200)
   assert.equal((await transport('VOICE', 808n, 'TEST_EXIT', token, demoDsh)).status, 500)
   assert.equal((await readdir(demoDir)).length, 2) // already persisted before admin starts
-  run('.output/server/index.mjs', { SKAI_DEMO_CONVERSATIONS_DIR: demoDir, SKAI_VIEW_DEMO_CONVERSATIONS: '1',
+  run('.output/server/index.mjs', { ...demoConfig,
     NITRO_PORT: new URL(demoOrigin).port, NITRO_HOST: '127.0.0.1', NUXT_ADMIN_PASSWORD: password, NUXT_SECURE_COOKIE: '0', SKAI_ADMIN_TRAEFIK: '1' })
   await wait(`${demoApi}/health`)
   assert.equal((await fetch(`${demoApi}/conversations`)).status, 401)
@@ -262,6 +263,17 @@ try {
   assert.deepEqual((await readdir(demoDir)).filter(entry => !demoFiles.includes(entry)), newStaffFiles)
   const dualDemoThreads = (await (await fetch(`${demoApi}/conversations`, { headers: demoHeaders })).json()).threads
   assert.deepEqual(dualDemoThreads.map(thread => `${thread.id}.jsonl`).sort(), [...demoFiles, ...newStaffFiles].sort())
+  for (const [capture, view, expected] of [['1', '0', false], ['0', '1', true]]) {
+    const overrideOrigin = `http://127.0.0.1:${await port()}`
+    run('.output/server/index.mjs', { ...demoConfig, SKAI_DEMO_CHAT_ARCHIVE: capture, SKAI_VIEW_DEMO_CONVERSATIONS: view,
+      NITRO_PORT: new URL(overrideOrigin).port, NITRO_HOST: '127.0.0.1', NUXT_ADMIN_PASSWORD: password, NUXT_SECURE_COOKIE: '0' })
+    const overrideApi = `${overrideOrigin}/admin/api`
+    await wait(`${overrideApi}/health`)
+    const loggedIn = await fetch(`${overrideApi}/login`, { method: 'POST', headers: { origin: overrideOrigin, 'content-type': 'application/json' }, body: JSON.stringify({ password }) })
+    assert.equal((await loggedIn.json()).conversations, expected)
+    const cookie = loggedIn.headers.get('set-cookie').split(';')[0]
+    assert.equal((await fetch(`${overrideApi}/conversations`, { headers: { cookie } })).status, expected ? 200 : 404)
+  }
   if (pageView) {
     await pageView.goto(`${demoOrigin}/admin/`)
     await pageView.getByLabel('Пароль', { exact: true }).fill(password)
