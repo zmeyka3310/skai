@@ -1,0 +1,5 @@
+# ADR-0017 — Password-only archive for synthetic demos
+
+For a synthetic-data hackathon deployment, `SKAI_DEMO_CHAT_ARCHIVE=1` opts into capturing new authenticated chat and voice exchanges that DSH returns with HTTP 200, including fallback replies. The existing admin password session can view them without a staff network. It is off by default. Use the same, strong `DSH_API_TOKEN` in the middleware and DSH; capture remains disabled without it. Text is kept in a separate archive subdirectory, so enabling the demo cannot expose the staff archive from ADR-0016. Neither archive is exposed unauthenticated or included in logs, analytics, or public APIs. No backfill or automatic deletion; remove demo records separately after use. Do not enable on deployments serving real subscribers.
+
+Compose passes the switch from the root `.env` to both services. While enabled the dashboard reads only the `demo/` subdirectory; the existing staff capture flag remains independent. When the switch is off, normal staff viewing rules apply and demo records are not listed or retrievable.

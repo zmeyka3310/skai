@@ -60,12 +60,18 @@ const SIGNALS_FILE = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "signals.json");
 const SKYNET_OUTBOX = join(process.env.SKAI_OUTAGES_DIR ?? VAR, "skynet-outbox.jsonl");
 const stagedSignals = process.env.SKAI_ADMIN_DEMO_SIGNAL === "1";
 let lastConversationError = 0;
-const archive = conversationWriter(process.env.SKAI_ARCHIVE_CONVERSATIONS === "1" && process.env.DSH_API_TOKEN ? process.env.SKAI_CONVERSATIONS_DIR : null, () => {
+const onConversationError = () => {
   if (Date.now() - lastConversationError > 60_000) {
     lastConversationError = Date.now();
     process.stderr.write("conversation archive write failed\n");
   }
-});
+};
+const archiveDir = process.env.DSH_API_TOKEN?.trim() ? process.env.SKAI_CONVERSATIONS_DIR : null;
+const demoArchiveDir = archiveDir && process.env.SKAI_DEMO_CHAT_ARCHIVE === "1" ? join(archiveDir, "demo") : null;
+if (demoArchiveDir) await mkdir(demoArchiveDir, { recursive: true, mode: 0o700 }).catch(onConversationError);
+const writeStaffArchive = conversationWriter(process.env.SKAI_ARCHIVE_CONVERSATIONS === "1" ? archiveDir : null, onConversationError);
+const writeDemoArchive = conversationWriter(demoArchiveDir, onConversationError);
+const archive = (turn) => Promise.all([writeStaffArchive(turn), writeDemoArchive(turn)]);
 let lastAnalyticsError = 0;
 const analytics = analyticsWriter(process.env.SKAI_ANALYTICS_DIR, {
   demo: stagedSignals,

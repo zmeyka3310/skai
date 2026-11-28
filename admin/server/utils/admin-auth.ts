@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import { isIP } from 'node:net'
+import { join } from 'node:path'
 import { cookieName, sessions } from './sessions.mjs'
 import { staffNetworks } from './staff-network.mjs'
 
@@ -24,14 +25,22 @@ export function requireSameOrigin(event: H3Event) {
 
 export function adminSecureCookie() { return process.env.NUXT_SECURE_COOKIE !== '0' }
 export function adminPassword() { return process.env.NUXT_ADMIN_PASSWORD ?? '' }
+function conversationArchiveDir(event: H3Event) {
+  const dir = process.env.SKAI_CONVERSATIONS_DIR
+  if (!dir) return
+  if (process.env.SKAI_DEMO_CHAT_ARCHIVE === '1') return join(dir, 'demo')
+  if (process.env.SKAI_VIEW_CONVERSATIONS === '1' && staffAllowed?.(adminClient(event, true))) return dir
+}
+
 export function conversationArchiveEnabled(event: H3Event) {
-  return process.env.SKAI_VIEW_CONVERSATIONS === '1' && Boolean(process.env.SKAI_CONVERSATIONS_DIR) && Boolean(staffAllowed?.(adminClient(event, true)))
+  return Boolean(conversationArchiveDir(event))
 }
 
 export function requireConversationArchive(event: H3Event) {
   requireAdmin(event)
-  if (!conversationArchiveEnabled(event)) throw createError({ statusCode: 404, statusMessage: 'Archive unavailable' })
-  return process.env.SKAI_CONVERSATIONS_DIR!
+  const dir = conversationArchiveDir(event)
+  if (!dir) throw createError({ statusCode: 404, statusMessage: 'Archive unavailable' })
+  return dir
 }
 
 export function adminClient(event: H3Event, trustedOnly = false) {

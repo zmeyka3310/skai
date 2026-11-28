@@ -40,6 +40,7 @@ services:
       SKAI_ANALYTICS_DIR: /app/analytics
       SKAI_OUTAGES_DIR: /app/state
       SKAI_CONVERSATIONS_DIR: /app/conversations
+      SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE:-0}"
     volumes:
       - dsh-analytics:/app/analytics
       - dsh-state:/app/state
@@ -60,6 +61,7 @@ services:
     environment:
       NUXT_ANALYTICS_DIR: /data/analytics
       SKAI_CONVERSATIONS_DIR: /data/conversations
+      SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE:-0}"
       NUXT_SECURE_COOKIE: "1"
       SKAI_ADMIN_TRAEFIK: "1"
     volumes:

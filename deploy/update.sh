@@ -12,7 +12,7 @@ for tool in docker python3; do
 done
 
 # Require these settings from the VPS .env, not from an inherited shell variable.
-unset SKAI_IMAGE_PREFIX SKAI_IMAGE_TAG TRAEFIK_ACME_EMAIL DOZZLE_TOKEN
+unset SKAI_IMAGE_PREFIX SKAI_IMAGE_TAG TRAEFIK_ACME_EMAIL DOZZLE_TOKEN SKAI_DEMO_CHAT_ARCHIVE
 
 docker_cli=(docker)
 if [[ -f deploy/.watchtower-docker/config.json ]]; then
@@ -48,14 +48,17 @@ errors = []
 if "admin" in services and len(services["admin"].get("environment", {}).get("NUXT_ADMIN_PASSWORD") or "") < 12:
     errors.append("Set NUXT_ADMIN_PASSWORD (at least 12 characters) in admin/.env.")
 admin = services.get("admin", {}).get("environment", {})
-if admin.get("SKAI_VIEW_CONVERSATIONS") == "1":
+demo_archive = dsh.get("SKAI_DEMO_CHAT_ARCHIVE") == "1"
+if demo_archive and "admin" not in services:
+    errors.append("Create admin/.env to enable the demo transcript dashboard.")
+if not demo_archive and admin.get("SKAI_VIEW_CONVERSATIONS") == "1":
     try:
         networks = (admin.get("SKAI_STAFF_NETWORKS") or "").split(",")
         if any("/" not in value or ipaddress.ip_network(value.strip(), strict=False).prefixlen == 0 for value in networks):
             raise ValueError()
     except ValueError:
         errors.append("Set explicit staff CIDRs in SKAI_STAFF_NETWORKS in admin/.env.")
-if dsh.get("SKAI_ARCHIVE_CONVERSATIONS") == "1" and not (dsh.get("DSH_API_TOKEN") or "").strip():
+if (demo_archive or dsh.get("SKAI_ARCHIVE_CONVERSATIONS") == "1") and not (dsh.get("DSH_API_TOKEN") or "").strip():
     errors.append("Transcript capture requires matching DSH_API_TOKEN values in middleware/.env and dsh-server/.env.")
 for source, key, env in [("middleware/.env", "OPENROUTER_API_KEY", middleware),
                          ("dsh-server/.env", "DEEPSEEK_API_KEY", dsh)]:
