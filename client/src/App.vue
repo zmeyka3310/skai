@@ -150,6 +150,12 @@ function pick(id) {
 function sendText() {
   const text = draft.value.trim()
   if (!text || typing.value) return
+  // команда «новый диалог»: окно очищается, токен удаляется и выдаётся новый
+  if (text === '/new') {
+    draft.value = ''
+    startNewDialog()
+    return
+  }
   if (isLive) {
     draft.value = ''
     liveSend(text)
@@ -258,6 +264,43 @@ function rate(message, rating) {
 function startChat() {
   if (isLive) return connectLive()
   return play(session.start())
+}
+
+/** Новый диалог по команде `/new` (и по кнопке «Начать заново»):
+ *  окно сообщений очищается, в live-режиме middleware отзывает токен и выдаёт новый. */
+async function startNewDialog() {
+  runToken++
+  messages.value = []
+  chips.value = []
+  typing.value = false
+  draft.value = ''
+  formError.value = ''
+  form.name = ''
+  form.phone = ''
+  form.agree = false
+  progress.value = 0
+  liveError.value = null
+  lastSent = ''
+
+  if (!isLive) {
+    session = createSession()
+    play(session.start())
+    return
+  }
+
+  livePhase.value = 'init'
+  typing.value = true
+  scrollDown()
+  try {
+    await transport.reset()
+  } catch (cause) {
+    typing.value = false
+    livePhase.value = 'error'
+    fail(cause)
+    scrollDown()
+    return
+  }
+  await connectLive()
 }
 
 /* ------------------------------------------------------------------ *
@@ -391,24 +434,7 @@ function closeChat() {
 }
 
 function resetChat() {
-  runToken++
-  session = isLive ? null : createSession()
-  messages.value = []
-  chips.value = []
-  typing.value = false
-  draft.value = ''
-  formError.value = ''
-  form.name = ''
-  form.phone = ''
-  form.agree = false
-  progress.value = 0
-  liveError.value = null
-  lastSent = ''
-  if (isLive) {
-    connectLive()
-    return
-  }
-  play(session.start())
+  startNewDialog()
 }
 
 function onKeydown(event) {
@@ -537,7 +563,7 @@ onBeforeUnmount(() => {
             </span>
           </span>
 
-          <button class="sa-icon" type="button" title="Начать заново" aria-label="Начать заново" @click="resetChat">⟲</button>
+          <button class="sa-icon" type="button" title="Начать заново — /new" aria-label="Начать заново" @click="resetChat">⟲</button>
           <button class="sa-icon" type="button" title="Свернуть" aria-label="Свернуть чат" @click="closeChat">✕</button>
 
           <span class="sa-bar"><i :style="{ width: progress * 100 + '%' }"></i></span>

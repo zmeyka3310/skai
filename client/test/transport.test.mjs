@@ -29,6 +29,21 @@ test('whoami: GET, cookie-запрос с credentials, 204 — успех', asyn
   assert.equal(fetchImpl.calls[0].init.method, 'GET');
 });
 
+test('reset: удаление токена и новый whoami — GET /whoami?reset=1', async () => {
+  const fetchImpl = fakeFetch({ 'GET /api/whoami?reset=1': { status: 204 } });
+  const transport = createHttpTransport({ apiBase: '/api', fetchImpl });
+  assert.equal(await transport.reset(), true);
+  assert.equal(fetchImpl.calls[0].url, '/api/whoami?reset=1');
+  assert.equal(fetchImpl.calls[0].init.credentials, 'include');
+  assert.equal(fetchImpl.calls[0].init.method, 'GET');
+});
+
+test('reset: ошибка сервера переводится в вид ошибки', async () => {
+  const fetchImpl = fakeFetch({ 'GET /api/whoami?reset=1': { status: 503 } });
+  const transport = createHttpTransport({ apiBase: '/api', fetchImpl });
+  await assert.rejects(transport.reset(), (error) => error instanceof TransportError && error.kind === 'unavailable');
+});
+
 test('history: бинарный IngressHistory декодируется по порядку', async () => {
   const bytes = encodeIngressHistory([
     { text: 'первое', client: true },

@@ -2,6 +2,7 @@
  * Транспорт клиента → middleware по контракту `entities.proto`.
  *
  *   GET  {base}/whoami        — сессия: middleware выдаёт HttpOnly-cookie `token`
+ *   GET  {base}/whoami?reset=1 — удалить текущий токен и выдать новый (команда `/new`)
  *   GET  {base}/history       — бинарный IngressHistory (в ответе DshHistory, uid игнорируется)
  *   POST {base}/sendMessage   — бинарный IngressMessage{client:true} → бинарный IngressMessage
  *
@@ -78,6 +79,14 @@ export function createHttpTransport({ apiBase = '/api', fetchImpl, timeouts = {}
     /** Выдаёт/продлевает сессию. Возвращает true при успехе. */
     async whoami() {
       const response = await request('/whoami', { method: 'GET' }, limits.whoami);
+      if (!response.ok) throw new TransportError(kindForStatus(response.status), response.status);
+      return true;
+    },
+
+    /** Новый диалог: middleware отзывает токен и выдаёт новый (cookie HttpOnly,
+     *  поэтому удалить её из JS нельзя — сброс делает сервер). */
+    async reset() {
+      const response = await request('/whoami?reset=1', { method: 'GET' }, limits.whoami);
       if (!response.ok) throw new TransportError(kindForStatus(response.status), response.status);
       return true;
     },

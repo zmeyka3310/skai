@@ -1,12 +1,19 @@
-import { sendNoContent, setCookie, setResponseHeader } from 'h3';
-import { getSession, issueSession, sessionCookie } from '../lib/auth';
+import { getQuery, sendNoContent, setCookie, setResponseHeader } from 'h3';
+import { dropSession, getSession, issueSession, sessionCookie } from '../lib/auth';
 import { debugRoute } from '../lib/debug';
 
 export default debugRoute('GET /whoami', async (event, debug) => {
   setResponseHeader(event, 'cache-control', 'no-store');
-  const session = await getSession(event);
+  const current = await getSession(event);
+  // ?reset=1 — явный новый диалог: старый токен отзывается, выдаётся новый.
+  const reset = getQuery(event).reset === '1';
+  if (reset && current) {
+    await dropSession(current.token);
+    debug('session.dropped');
+  }
+  const session = reset ? null : current;
   const token = session?.token ?? await issueSession();
-  debug(session ? 'session.reused' : 'session.issued');
+  debug(reset ? 'session.reset' : session ? 'session.reused' : 'session.issued');
   setCookie(event, sessionCookie, token, {
     httpOnly: true,
     path: '/',

@@ -66,9 +66,23 @@ async function readBody(req) {
   return Buffer.concat(chunks);
 }
 
-/** DshMessage{ message=1, category=2, uid=3 } → байты вложенного IngressMessage. */
-function unwrapDshMessage(bytes) {
+/** DshMessage{ message=1, category=2, uid=3 } → байты вложенного IngressMessage + uid. */
+function parseDshMessage(bytes) {
   let pos = 0;
+  let message = null;
+  let uid = '';
+  // uid — uint64: обычный Number теряет младшие биты, читаем BigInt
+  const varintBig = () => {
+    let value = 0n;
+    let scale = 1n;
+    for (let i = 0; i < 10; i += 1) {
+      const byte = bytes[pos++];
+      value += BigInt(byte & 0x7f) * scale;
+      if ((byte & 0x80) === 0) return value;
+      scale *= 128n;
+    }
+    throw new Error('bad varint');
+  };
   const varint = () => {
     let value = 0;
     let scale = 1;
@@ -86,7 +100,13 @@ function unwrapDshMessage(bytes) {
     const wire = tag % 8;
     if (field === 1 && wire === 2) {
       const length = varint();
-      return bytes.subarray(pos, pos + length);
+      message = bytes.subarray(pos, pos + length);
+      pos += length;
+      continue;
+    }
+    if (field === 3 && wire === 0) {
+      uid = varintBig().toString();
+      continue;
     }
     if (wire === 0) varint();
     else if (wire === 2) pos += varint();
@@ -94,7 +114,8 @@ function unwrapDshMessage(bytes) {
     else if (wire === 5) pos += 4;
     else throw new Error('bad wire type');
   }
-  throw new Error('no message field');
+  if (!message) throw new Error('no message field');
+  return { message, uid };
 }
 
 function reply(text) {
@@ -118,28 +139,36 @@ function dshAnswer(text) {
 }
 
 async function startUpstream() {
-  const state = { history: [] };
+  // история хранится по uid: новая сессия (команда /new) начинает диалог с чистого листа
+  const state = { history: new Map() };
+  const historyFor = (uid) => state.history.get(uid || 'default') ?? [];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/history') {
-      res.writeHead(200, { 'content-type': PROTOBUF }).end(Buffer.from(encodeIngressHistory(state.history)));
+      const uid = url.searchParams.get('uid') || 'default';
+      res.writeHead(200, { 'content-type': PROTOBUF }).end(Buffer.from(encodeIngressHistory(historyFor(uid))));
       return;
     }
     if (url.pathname === '/sendMessage') {
       const body = await readBody(req);
       const message = { text: '' };
+      let uid = 'default';
       // текст клиента: поле 1, wire 2 — читаем минимально, чтобы ответить по смыслу
       try {
         const { decodeIngressMessage } = await import('../src/proto.js');
-        Object.assign(message, decodeIngressMessage(unwrapDshMessage(new Uint8Array(body))));
+        const parsed = parseDshMessage(new Uint8Array(body));
+        uid = parsed.uid || uid;
+        Object.assign(message, decodeIngressMessage(parsed.message));
       } catch {
         /* пустой текст — ответим общим текстом */
       }
       // небольшая пауза, чтобы в демо был виден индикатор «думаю»
       await new Promise((done) => setTimeout(done, 350));
-      state.history.push({ text: message.text, client: true });
+      const history = state.history.get(uid) ?? [];
+      state.history.set(uid, history);
+      history.push({ text: message.text, client: true });
       const answer = dshAnswer(message.text || '');
-      state.history.push({ text: answer, client: false });
+      history.push({ text: answer, client: false });
       const { status, headers, body: out } = reply(answer);
       res.writeHead(status, headers).end(out);
       return;
@@ -184,7 +213,10 @@ async function startStatic(middlewarePort) {
     for (const candidate of candidates) {
       try {
         const data = await readFile(candidate);
-        res.writeHead(200, { 'content-type': MIME[extname(candidate)] || 'application/octet-stream' }).end(data);
+        const headers = { 'content-type': MIME[extname(candidate)] || 'application/octet-stream' };
+        // стенд живёт пересборками: браузер не должен держать старый бандл
+        if (['.html', '.js', '.css'].includes(extname(candidate))) headers['cache-control'] = 'no-store';
+        res.writeHead(200, headers).end(data);
         return;
       } catch {
         /* пробуем следующий путь */

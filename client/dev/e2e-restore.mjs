@@ -181,6 +181,33 @@ check(
   liveReply.reply.slice(0, 80),
 );
 
+// ── 3. /new: окно очищается, токен удаляется, whoami выдаёт новый ──
+const historyBefore = await evalJs(`fetch('/api/history', { credentials: 'include' }).then((r) => r.arrayBuffer()).then((b) => b.byteLength)`);
+await sendMessage('/new');
+await sleep(2600);
+
+const afterNew = await evalJs(`(() => ({
+  bubbles: [...document.querySelectorAll('.sa-bubble')].map((b) => b.textContent.trim()),
+  users: document.querySelectorAll('.sa-row--user').length,
+  errors: document.querySelectorAll('.sa-fail').length,
+}))()`);
+const historyAfter = await evalJs(`fetch('/api/history', { credentials: 'include' }).then((r) => r.arrayBuffer()).then((b) => b.byteLength)`);
+
+check('live: /new очистил окно с сообщениями', afterNew.users === 0 && afterNew.bubbles.length === 1, `${afterNew.bubbles.length} пузырей, сообщений пользователя ${afterNew.users}`);
+check('live: /new выдал новую сессию (история пуста)', historyAfter < historyBefore, `история ${historyBefore} → ${historyAfter} байт`);
+check('live: после /new ошибок нет', afterNew.errors === 0);
+
+// кнопка «Начать заново» делает то же самое
+await sendMessage('Спасибо, подскажите про роутер');
+await sleep(3000);
+await evalJs(`document.querySelector('.sa-icon[title^="Начать заново"]').click()`);
+await sleep(2600);
+const afterRestart = await evalJs(`(() => ({
+  bubbles: [...document.querySelectorAll('.sa-bubble')].map((b) => b.textContent.trim()),
+  users: document.querySelectorAll('.sa-row--user').length,
+}))()`);
+check('live: кнопка «Начать заново» тоже сбрасывает диалог', afterRestart.users === 0 && afterRestart.bubbles.length === 1, `${afterRestart.bubbles.length} пузырей`);
+
 if (SHOT) {
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile(`${SHOT}-live.png`, Buffer.from(shot.data, 'base64'));
@@ -191,6 +218,19 @@ if (SHOT) {
 await goto(BASE + '?demo=1');
 const demo = await checkPageAndLauncher('demo');
 check('demo: приветствие сценария', demo.bubbles.length > 0 && demo.chips > 0, `${demo.bubbles.length} пузырей, ${demo.chips} чипов`);
+
+const demoGreeting = demo.bubbles[0];
+await sendMessage('/new');
+await sleep(1800);
+const demoAfterNew = await evalJs(`(() => ({
+  bubbles: [...document.querySelectorAll('.sa-bubble')].map((b) => b.textContent.trim()),
+  chips: document.querySelectorAll('.sa-chip').length,
+}))()`);
+check(
+  'demo: /new сбрасывает диалог к приветствию',
+  demoAfterNew.bubbles.length === demo.bubbles.length && demoAfterNew.bubbles[0] === demoGreeting && demoAfterNew.chips > 0,
+  `${demoAfterNew.bubbles.length} пузырей, чипов ${demoAfterNew.chips}`,
+);
 
 const firstChip = await evalJs(`(() => {
   const c = document.querySelector('.sa-chip');

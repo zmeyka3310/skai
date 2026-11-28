@@ -20,6 +20,11 @@ export async function issueSession(): Promise<string> {
 
 export const sessionCookie = 'token';
 
+/** Отзывает токен: после этого cookie бесполезна, `whoami` выдаст новую сессию. */
+export async function dropSession(token: string) {
+  await sessions.removeItem(digest(token));
+}
+
 export async function getSession(event: H3Event) {
   const token = getCookie(event, sessionCookie);
   if (!token || token.length !== 43 || !/^[A-Za-z0-9_-]+$/.test(token)) return null;
