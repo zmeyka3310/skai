@@ -1,4 +1,4 @@
-# CRM-REQUESTS · in_progress
+# CRM-REQUESTS · review
 
 Owner: OpenCode; branch `crm-requests`, isolated worktree `.agents/worktrees/CRM-REQUESTS`. Claim valid through external review handoff. No external CRM dependency.
 
@@ -8,3 +8,5 @@ Acceptance: confirmed connection requests and specialist bookings require a clie
 Live-demo clarification: start with all future slots open. Confirming a selection removes it for everyone; rescheduling releases the original slot.
 
 Review follow-up scope: exact building match and middleware→DSH turn continuity metadata plus HTTP integration tests. A rejected customer turn invalidates confirmation without forwarding rejected content to DSH.
+
+Admin navigation: replace the incidents/network tab with the operational request register. Keep network alerts on Overview and analytics on Demand.

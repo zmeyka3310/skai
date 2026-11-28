@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChartNoAxesCombined, ClipboardList, LayoutGrid, LogOut, Radio, RefreshCw, MessagesSquare } from 'lucide-vue-next'
+import { ChartNoAxesCombined, ClipboardList, LayoutGrid, LogOut, RefreshCw, MessagesSquare } from 'lucide-vue-next'
 
 type Insights = Awaited<ReturnType<typeof import('../server/utils/insights.mjs').getInsights>>
 const config = useRuntimeConfig()
@@ -28,9 +28,8 @@ let connectionGeneration = 0
 
 const navigation = [
   { id: 'overview', label: 'Обзор', icon: LayoutGrid },
-  { id: 'network', label: 'Сбои сети', icon: Radio },
-  { id: 'demand', label: 'Спрос и визиты', icon: ChartNoAxesCombined },
   { id: 'requests', label: 'Заявки и визиты', icon: ClipboardList },
+  { id: 'demand', label: 'Спрос и визиты', icon: ChartNoAxesCombined },
   { id: 'conversations', label: 'Диалоги', icon: MessagesSquare },
 ]
 const sections = computed(() => navigation.find(item => item.id === view.value) ?? navigation[0]!)
@@ -212,7 +211,7 @@ onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
         <p v-if="loadError" class="notice" role="alert">{{ data ? 'Не удалось обновить данные' : 'Данные недоступны' }}</p>
         <p v-if="!data && !loadError" class="muted" role="status">Загрузка…</p>
         <template v-if="data">
-          <p v-if="data.sources.events === 'partial' && view !== 'network'" class="muted">Неполные данные за период</p>
+          <p v-if="data.sources.events === 'partial'" class="muted">Неполные данные за период</p>
           <template v-if="view === 'overview'">
             <div class="split-grid">
               <UiCard class="panel outcome-summary">
@@ -232,7 +231,6 @@ onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
             </UiCard>
             <NetworkPanel v-if="data.network.demoAlert || hasNetwork" :network="data.network" :outage-state="data.sources.outages" :signal-state="data.sources.signals" />
           </template>
-          <NetworkPanel v-if="view === 'network'" :network="data.network" full :outage-state="data.sources.outages" :signal-state="data.sources.signals" />
           <template v-if="view === 'demand'">
             <div class="stats-grid"><UiCard v-for="item in demand" :key="item.key" class="panel"><h2>{{ item.label }}</h2><strong class="metric">{{ data.sources.events === 'missing' ? '—' : num(data.counts[item.key]) }}</strong></UiCard></div>
             <div class="split-grid">

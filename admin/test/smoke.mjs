@@ -178,8 +178,9 @@ try {
     await refreshed
     if (process.env.SKAI_SCREENSHOT) await pageView.screenshot({ path: process.env.SKAI_SCREENSHOT, fullPage: true })
     await pageView.setViewportSize({ width: 390, height: 844 })
-    await pageView.getByRole('button', { name: 'Сбои сети' }).click()
-    await pageView.getByText('Зарегистрированные сигналы').waitFor()
+    assert.equal(await pageView.getByRole('button', { name: 'Сбои сети' }).count(), 0)
+    await pageView.getByRole('button', { name: 'Заявки и визиты', exact: true }).click()
+    await pageView.getByRole('heading', { name: 'Заявки на подключение и визиты мастера' }).waitFor()
     assert.ok(await pageView.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     await pageView.getByRole('button', { name: 'Диалоги', exact: true }).click()
     await pageView.getByRole('button', { name: /^Чат · / }).click()
