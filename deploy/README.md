@@ -1,6 +1,6 @@
 # VPS deployment: GHCR + Watchtower
 
-On pushes to `main` (or manual runs on `main`), GitHub Actions tests middleware, admin, and the chat frontend, then builds and publishes the `-middleware`, `-dsh`, `-admin`, and `-frontend` images in parallel for Linux `amd64` and `arm64`, with the full commit SHA as the build tag. A separate job updates `latest` only after all images publish. Set `SKAI_PROMOTE_DEPLOY=true` to also update the rolling `deploy` tags used by Watchtower. Validate the real DSH runtime on staging before enabling promotion.
+On pushes to `main` (or manual runs on `main`), GitHub Actions tests middleware, admin, chat frontend, and voice, then publishes the `-middleware`, `-dsh`, `-admin`, `-frontend`, `-voice`, and `-voice-demo` images for Linux `amd64` and `arm64`, with the full commit SHA as the build tag. A separate job updates `latest` only after all images publish. Set `SKAI_PROMOTE_DEPLOY=true` to also update the rolling `deploy` tags used by Watchtower. Validate the real DSH runtime on staging before enabling promotion.
 
 ## First deploy
 
@@ -9,13 +9,14 @@ On the VPS, install Docker Engine with the current Compose v2 plugin. Point the 
 - In the root `.env`, set `SKAI_IMAGE_PREFIX=ghcr.io/<owner>/<repo>` (lowercase) and `TRAEFIK_ACME_EMAIL` to your Let's Encrypt contact email. The production domain defaults to `skai.hudalla.dev`; set `SKAI_DOMAIN` only to use a different DNS name. For staging, set `SKAI_IMAGE_TAG=<full commit SHA>`; for auto-updates use `SKAI_IMAGE_TAG=deploy` after promotion is enabled and all tags exist.
 - The base Compose file records synthetic hackathon transcripts by default. The production override used by `deploy/update.sh` turns this off by default. Do not enable demo capture on deployments that serve real subscribers.
 - Put `OPENROUTER_API_KEY` and any other app runtime settings in `middleware/.env` on the VPS. Restrict access to both env files. Docker administrators can inspect container environment variables; keep those accounts trusted.
+- Set up the two [voice secrets](#voice) before starting the stack or running the update script.
 - For Dsh agent turns, set `DEEPSEEK_API_KEY` in `dsh-server/.env`. For the default DeepSeek endpoint, use a DeepSeek key. To run the agent through OpenRouter, set `DSH_INFERENCE_BASE_URL=https://openrouter.ai/api` and use an OpenRouter key in `DEEPSEEK_API_KEY`. This setting does not change either classifier.
 - For Dsh’s internal decider, set `DECIDER_URL` to a reachable private decider or `https://openrouter.ai/api/alpha/decisions`. The OpenRouter endpoint also requires `DECIDER_API_KEY` (or `OPENROUTER_API_KEY`) **in `dsh-server/.env`**. The Python decider and model weights are not bundled. Without a reachable decider, Dsh falls back to the agent. See [Dsh configuration](../dsh-server/README.md) for optional model, timeout, and health-check overrides.
 - If setting `DSH_API_TOKEN`, use the same value in both service env files. Keep `dsh-server/.env` private too.
 - Create the registry config directory with `install -d -m 0700 deploy/.watchtower-docker`. For private GHCR packages, authenticate as a user with package read access and a classic PAT scoped to `read:packages`: use `docker --config "$PWD/deploy/.watchtower-docker" login ghcr.io -u <github-user> --password-stdin`, providing the PAT on stdin. Use a dedicated config without a host-only credential helper so Watchtower can read it too. For public packages, no login is needed.
 
 ```sh
-docker --config "$PWD/deploy/.watchtower-docker" compose -f compose.yml -f compose.prod.yml up -d --no-build --pull always
+docker --config "$PWD/deploy/.watchtower-docker" compose -f compose.yml -f compose.prod.yml up -d --no-build --pull always --wait --wait-timeout 120
 curl --fail --silent --show-error --output /dev/null https://skai.hudalla.dev/internet
 curl --fail --silent --show-error --output /dev/null https://skai.hudalla.dev/inject.js
 curl --fail --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://skai.hudalla.dev/api/whoami
@@ -41,6 +42,24 @@ done
 
 Resume Watchtower only after the new routing passes smoke checks and the rolling tags are ready. To roll back to the old `/` route, use both Compose files and the pinned image SHA from the older release together.
 
+### Voice
+
+Before first deploy or upgrade, create the git-ignored directory `install -d -m 0700 var/voice`. As the deployment user, create `var/voice/openrouter-key` with a dedicated, spend-capped OpenRouter key; enter it into the file privately, not on the command line. Create `var/voice/api-token` with `(umask 077; set -C; openssl rand -hex 32 > var/voice/api-token)` (this refuses to overwrite an existing token). Run `chmod 0444 var/voice/openrouter-key var/voice/api-token` so the non-root container can read the mounted files; keep the parent directory at `0700` so other host users cannot reach them. The demo mounts only the API token, never the provider key. Compose file-backed secrets survive container updates; recreate `voice` and `voice-demo` together after rotating the token.
+
+Deploy using a SHA that has both new images published. If the former standalone demo stack is still running on this host, stop it using `docker compose -p skai-voice-demo -f /path/to/old/demo.compose.yml down` with its previous checkout, before discarding that file. There is no persistent call state to migrate.
+
+Smoke-test the public routes without spending provider credits:
+
+```sh
+base=https://skai.hudalla.dev # change if using SKAI_DOMAIN
+curl -fsSL -o /dev/null "$base/voice-demo"
+curl -fsS -o /dev/null "$base/voice-demo/app.mjs"
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/voice-api/health")" = 204
+test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$base/voice-api/speak")" = 401
+```
+
+`/voice-api/transcribe` and `/voice-api/speak` take `Authorization: Bearer <token from var/voice/api-token>`; do not put the token in browser code. The anonymous browser demo at `/voice-demo/` has its own call limits. To verify microphone and audio streaming, run the [synthetic browser call](../voice/README.md#run-a-call); that step uses live providers. Use `docker compose -f compose.yml -f compose.prod.yml logs voice voice-demo traefik` to troubleshoot startup. To roll back to a pre-voice release, stop and remove `voice-demo` and `voice` using the current Compose files before switching files and pinning the older SHA.
+
 ### Admin dashboard
 
 1. Copy [`admin/.env.example`](../admin/.env.example) to `admin/.env`, restrict it with `chmod 600 admin/.env`, and set `NUXT_ADMIN_PASSWORD` (at least 12 characters, no default). The update script enables the admin profile when this file exists. For manual deploy, add `--profile admin` to the production Compose command above.
@@ -61,7 +80,7 @@ Before running production Compose, generate a random token with `openssl rand -h
 
 Dozzle has no published port and only joins a private network shared with Traefik. Its UI is filtered to the Skai Compose project, and container actions and shell access are disabled. The token is visible to Docker administrators through the Traefik routing label; avoid sharing rendered Compose output. A read-only Docker socket mount does not restrict which API calls the socket accepts, so keep the container and Docker host trusted. To rotate the token, edit `.env` and reapply production Compose.
 
-Once the app runs on the `deploy` tags, enable the optional `autoupdate` profile. Without it, the first-deploy command starts Traefik, frontend, middleware, Dsh and Dozzle, but not Watchtower.
+Once the app runs on the `deploy` tags, enable the optional `autoupdate` profile. Without it, the first-deploy command starts Traefik, frontend, middleware, Dsh, voice, the voice demo and Dozzle, but not Watchtower.
 
 If you already started the old standalone `skai-watchtower` Compose project, run `down` with its original Compose file before enabling this profile to avoid running two updaters.
 
@@ -82,6 +101,6 @@ If rolling back to before the frontend image existed, run `docker compose -f com
 
 Run `bash deploy/update.sh` from a clean Git checkout on the VPS with an upstream branch, Docker Compose v2, and Python 3. The script runs `git pull --rebase` first, validates the updated Compose settings and env files, then stops the production stack (including any existing Watchtower) and starts it with the published images. A failed pull or validation leaves the running stack untouched. The restart causes downtime but does not remove named volumes. Use `bash deploy/update.sh --check` to validate the current checkout without pulling or restarting, or `COMPOSE_PROFILES=autoupdate bash deploy/update.sh` to restart Watchtower as well.
 
-Required values: root `.env` needs `SKAI_IMAGE_PREFIX`, `SKAI_IMAGE_TAG`, `TRAEFIK_ACME_EMAIL`, and `DOZZLE_TOKEN` (64 lowercase hex characters from `openssl rand -hex 32`); `middleware/.env` needs `OPENROUTER_API_KEY`; `dsh-server/.env` needs `DEEPSEEK_API_KEY` for the deployed agent. If `DECIDER_URL` points to OpenRouter, preflight also requires a decider key in `dsh-server/.env`. The script checks presence, not whether providers accept the keys. `DSH_API_TOKEN` is optional but must match in both service files if set. `DSH_BASE_URL` is supplied by Compose. The experimental Dsh console is not configured or routed by this deployment.
+Required values: root `.env` needs `SKAI_IMAGE_PREFIX`, `SKAI_IMAGE_TAG`, `TRAEFIK_ACME_EMAIL`, and `DOZZLE_TOKEN` (64 lowercase hex characters from `openssl rand -hex 32`); `middleware/.env` needs `OPENROUTER_API_KEY`; `dsh-server/.env` needs `DEEPSEEK_API_KEY` for the deployed agent. Preflight also checks the [voice secret files](#voice). If `DECIDER_URL` points to OpenRouter, preflight requires a decider key in `dsh-server/.env`. The script does not check whether providers accept the keys. `DSH_API_TOKEN` is optional but must match in both service files if set. `DSH_BASE_URL` is supplied by Compose. The experimental Dsh console is not configured or routed by this deployment.
 
 If the new revision requires env changes, edit the VPS env files and rerun the updated script. If startup fails after shutdown, fix the reported problem and retry. The script never prints resolved env values or sources the env files as shell code.

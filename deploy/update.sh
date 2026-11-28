@@ -35,6 +35,7 @@ check_config() {
   # Compose parses dotenv and merges service settings. Keep the resolved secrets off stdout/stderr.
   "${compose[@]}" ${profiles[@]+"${profiles[@]}"} --profile autoupdate config --format json 2>/dev/null | python3 -c '
 import ipaddress, json, re, sys
+from pathlib import Path
 from urllib.parse import urlsplit
 
 try:
@@ -45,6 +46,17 @@ except (ValueError, KeyError):
 middleware = services["middleware"].get("environment", {})
 dsh = services["dsh"].get("environment", {})
 errors = []
+voice_dir = Path("var/voice")
+if voice_dir.is_dir() and voice_dir.stat().st_mode & 0o077:
+    errors.append("Restrict var/voice to its owner (chmod 700 var/voice).")
+for path, pattern in [("var/voice/openrouter-key", r"\S+"), ("var/voice/api-token", r"[a-f0-9]{64}")]:
+    try:
+        secret = Path(path)
+        value = secret.read_text().strip() if secret.is_file() and secret.stat().st_mode & 0o004 else ""
+    except (OSError, UnicodeError):
+        value = ""
+    if not re.fullmatch(pattern, value):
+        errors.append(f"Missing or invalid secret in {path}; see deploy/README.md#voice.")
 if "admin" in services and len(services["admin"].get("environment", {}).get("NUXT_ADMIN_PASSWORD") or "") < 12:
     errors.append("Set NUXT_ADMIN_PASSWORD (at least 12 characters) in admin/.env.")
 admin = services.get("admin", {}).get("environment", {})
@@ -100,5 +112,5 @@ echo 'Production configuration passed.'
 
 trap 'echo "Update failed after shutdown began. Check the error above and rerun the script to start the stack." >&2' ERR
 "${compose[@]}" --profile admin --profile autoupdate down
-"${compose[@]}" ${profiles[@]+"${profiles[@]}"} up -d --no-build --pull always
+"${compose[@]}" ${profiles[@]+"${profiles[@]}"} up -d --no-build --pull always --wait --wait-timeout 120
 echo 'Production stack started.'

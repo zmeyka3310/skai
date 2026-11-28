@@ -19,14 +19,14 @@ const assets = new Map(await Promise.all([
   ['/visual.mjs', 'visual.mjs', 'text/javascript; charset=utf-8'],
   ['/capture.mjs', 'capture.mjs', 'text/javascript; charset=utf-8'],
   ['/audio.mjs', 'audio.mjs', 'text/javascript; charset=utf-8'],
-  ['/wait.wav', '58686__arioke__kalimba-lam07g3-nailmed.wav', 'audio/wav'],
   ['/detector.mjs', 'detector.mjs', 'text/javascript; charset=utf-8'],
   ['/turns.mjs', 'turns.mjs', 'text/javascript; charset=utf-8'],
 ].map(async ([path, name, type]) => [path, { type, body: await readFile(new URL(`./public/${name}`, import.meta.url)) }])));
 
 function baseUrl(value, { publicTarget = false } = {}) {
   const url = new URL(value);
-  const allowHttp = url.protocol === 'http:' && (!publicTarget || ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname));
+  const allowHttp = url.protocol === 'http:' && (!publicTarget || url.origin === 'http://middleware:3000' ||
+    ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname));
   if ((!allowHttp && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash) {
     throw new Error('Invalid upstream URL');
   }
@@ -66,10 +66,15 @@ function interruptionNote(headers, spoken) {
   return `${marker}[Воспроизведено ${duration ? '' : 'примерно '}${Math.round(fraction * 100)}%. ${excerpt ? `Примерно до слов: «${excerpt}».` : 'До конца первого слова.'}]\n`;
 }
 
-export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, now = Date.now, trace,
+export function demoServer({ origin, basePath = '', middlewareUrl, voiceUrl, voiceToken, fetcher = fetch, now = Date.now, trace,
   callLimit = 12, requestLimit = 120, turnLimit = 16 }) {
   const local = new URL(origin);
-  if (local.protocol !== 'http:' || local.hostname !== '127.0.0.1' || local.origin !== origin) throw new Error('Invalid demo origin');
+  if (local.origin !== origin || !(local.protocol === 'https:' || (local.protocol === 'http:' && local.hostname === '127.0.0.1'))) {
+    throw new Error('Invalid demo origin');
+  }
+  if (basePath && !/^\/[a-z0-9-]+$/.test(basePath)) throw new Error('Invalid demo base path');
+  if (!/^[a-f0-9]{64}$/.test(voiceToken)) throw new Error('Invalid voice API token');
+  const voiceAuth = { Authorization: `Bearer ${voiceToken}` };
   const middleware = baseUrl(middlewareUrl, { publicTarget: true });
   const voice = baseUrl(voiceUrl);
   const calls = new Map();
@@ -94,20 +99,25 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Permissions-Policy', 'microphone=(self), camera=()');
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-    if (req.headers.host !== local.host ||
-        (req.headers.origin && req.headers.origin !== origin) ||
-        ![undefined, 'same-origin', 'none'].includes(req.headers['sec-fetch-site'])) {
-      return res.writeHead(403).end();
+    if (req.headers.host !== local.host) return res.writeHead(403).end();
+    const [pathname, ...query] = req.url.split('?');
+    if (basePath && pathname === basePath && req.method === 'GET') {
+      const search = query.length ? `?${query.join('?')}` : '';
+      return res.writeHead(308, { Location: `${basePath}/${search}` }).end();
     }
+    if (!pathname.startsWith(`${basePath}/`)) return res.writeHead(404).end();
+    const path = pathname.slice(basePath.length);
     if (req.method === 'GET') {
-      const asset = assets.get(req.url);
+      const asset = assets.get(path);
       if (asset) return res.writeHead(200, { 'Content-Type': asset.type }).end(asset.body);
     }
-    const endpoint = `${req.method} ${req.url}`;
+    const endpoint = `${req.method} ${path}`;
     if (!['POST /api/call', 'DELETE /api/call', 'POST /api/turn', 'POST /api/speech'].includes(endpoint)) {
       return res.writeHead(404).end();
     }
-    if (req.headers.origin !== origin) return res.writeHead(403).end();
+    if (req.headers.origin !== origin || ![undefined, 'same-origin', 'none'].includes(req.headers['sec-fetch-site'])) {
+      return res.writeHead(403).end();
+    }
     if (endpoint !== 'POST /api/turn' && (Number(req.headers['content-length']) > 0 || req.headers['transfer-encoding'])) {
       return res.writeHead(400, { Connection: 'close' }).end();
     }
@@ -162,7 +172,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
           call.speech?.abort();
 
           const transcribed = await request(`${voice}/transcribe`, {
-            method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: audio,
+            method: 'POST', headers: { ...voiceAuth, 'Content-Type': 'audio/wav' }, body: audio,
           }, [closed, callSignal], 25_000);
           if (transcribed.status === 204) return res.writeHead(204).end();
           if (transcribed.status === 504) { await transcribed.body?.cancel(); throw new HttpError(504); }
@@ -217,7 +227,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
       try {
         log('tts_input', text);
         const audio = await request(`${voice}/speak`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+          method: 'POST', headers: { ...voiceAuth, 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
         }, [signal], 50_000);
         await streamMp3(audio, res, signal);
       } finally {
@@ -239,13 +249,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error();
     const origin = process.env.DEMO_ORIGIN ?? `http://127.0.0.1:${port}`;
+    const basePath = process.env.DEMO_BASE_PATH ?? '';
+    const voiceToken = (await readFile(process.env.VOICE_API_TOKEN_FILE, 'utf8')).trim();
     demoServer({
-      origin, middlewareUrl: process.env.MIDDLEWARE_URL ?? 'https://skai.hudalla.dev/api',
+      origin, basePath, voiceToken, middlewareUrl: process.env.MIDDLEWARE_URL ?? 'https://skai.hudalla.dev/api',
       voiceUrl: process.env.VOICE_URL ?? 'http://voice:8080',
       trace: process.env.VOICE_DEMO_TRACE === '1' ? event => console.log(JSON.stringify(event)) : undefined,
-    }).listen(port, process.env.DEMO_HOST ?? '127.0.0.1', () => console.log(`Skai voice demo: ${origin}`));
+    }).listen(port, process.env.DEMO_HOST ?? '127.0.0.1', () => console.log(`Skai voice demo: ${origin}${basePath}/`));
   } catch {
-    console.error('Invalid demo origin, port, or upstream URL configuration.');
+    console.error('Invalid demo origin, port, base path, upstream URL, or VOICE_API_TOKEN_FILE configuration.');
     process.exit(1);
   }
 }

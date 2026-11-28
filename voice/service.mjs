@@ -7,13 +7,19 @@ import { isWav, maxWav } from './wav.mjs';
 const openRouter = 'https://openrouter.ai/api/v1';
 const maxTextBytes = 6000;
 
-export function voiceServer({ key, base = openRouter, fetcher = fetch }) {
+export function voiceServer({ key, token, base = openRouter, fetcher = fetch }) {
+  if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('Invalid voice API token');
+  const expected = Buffer.from(token, 'hex');
   let active = 0;
   return createServer({ requestTimeout: 20_000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (req.method === 'GET' && req.url === '/health') return res.writeHead(204).end();
     if (req.method !== 'POST' || !['/transcribe', '/speak'].includes(req.url)) return res.writeHead(404).end();
+    const supplied = /^Bearer ([a-f0-9]{64})$/i.exec(req.headers.authorization ?? '')?.[1];
+    if (!supplied || !timingSafeEqual(expected, Buffer.from(supplied, 'hex'))) {
+      return res.writeHead(401, { 'WWW-Authenticate': 'Bearer', Connection: 'close' }).end();
+    }
     if (active >= 4) return res.writeHead(429).end();
     active++;
     const closed = abortOnClose(res);
@@ -64,16 +70,23 @@ export function voiceServer({ key, base = openRouter, fetcher = fetch }) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let key;
+  let token;
   try {
     key = (process.env.OPENROUTER_API_KEY_FILE ? await readFile(process.env.OPENROUTER_API_KEY_FILE, 'utf8') :
       process.env.OPENROUTER_API_KEY)?.trim();
+    token = (await readFile(process.env.VOICE_API_TOKEN_FILE, 'utf8')).trim();
   } catch {
-    console.error('Could not read the OpenRouter secret file.');
+    console.error('Could not read the OpenRouter key or VOICE_API_TOKEN_FILE.');
     process.exit(1);
   }
   if (!key || /\s/.test(key)) {
     console.error('Set OPENROUTER_API_KEY_FILE or OPENROUTER_API_KEY.');
     process.exit(1);
   }
-  voiceServer({ key }).listen(8080, '0.0.0.0', () => console.log('Skai voice listening on :8080'));
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    console.error('VOICE_API_TOKEN_FILE must contain 64 lowercase hex characters.');
+    process.exit(1);
+  }
+  voiceServer({ key, token }).listen(8080, '0.0.0.0', () => console.log('Skai voice listening on :8080'));
 }
+import { timingSafeEqual } from 'node:crypto';
