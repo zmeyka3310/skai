@@ -43,9 +43,9 @@ export function turns({ send, play, state, problem }) {
     player = own;
     state('synthesizing');
     try {
-      await play(reply, own.signal, () => {
+      await play(reply, own.signal, (position) => {
         if (!own.signal.aborted) {
-          audible = true;
+          audible = () => ({ replyId: reply, ...position?.() });
           state('speaking');
         }
       });
@@ -63,7 +63,7 @@ export function turns({ send, play, state, problem }) {
   return {
     start() {
       if (closed) return;
-      if (audible) speechInterrupted = true;
+      if (audible) speechInterrupted = audible();
       capturing = true;
       queued = undefined;
       interrupt();

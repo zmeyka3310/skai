@@ -149,7 +149,12 @@ async function start() {
       state: (state) => show(call, state), problem: (error, stage) => problem(call, error, stage),
       send: async (audio, interrupted) => {
         const headers = { 'Content-Type': 'audio/wav' };
-        if (interrupted) headers['X-Speech-Interrupt'] = '1';
+        if (interrupted) {
+          headers['X-Speech-Interrupt'] = '1';
+          headers['X-Interrupted-Reply'] = interrupted.replyId;
+          if (Number.isFinite(interrupted.playedMs)) headers['X-Played-Ms'] = String(interrupted.playedMs);
+          if (interrupted.durationMs > 0) headers['X-Duration-Ms'] = String(interrupted.durationMs);
+        }
         const response = await api('/api/turn', call.controller.signal, headers, audio);
         if (response.status !== 200) throw httpError(response.status);
         return (await response.json()).replyId;

@@ -12,7 +12,10 @@ const transcript = 'Роутер не работает';
 const reply = '**Проверьте кабель.**';
 const pb = 'application/x-protobuf';
 // Hand-built fixtures ensure the integration doesn't just test the same codec twice.
-const string = (text) => Buffer.concat([Buffer.from([0x0a, Buffer.byteLength(text)]), Buffer.from(text)]);
+const string = (text) => {
+  const len = Buffer.byteLength(text);
+  return Buffer.concat([Buffer.from(len < 128 ? [10, len] : [10, (len & 127) | 128, len >>> 7]), Buffer.from(text)]);
+};
 const mp3 = Uint8Array.of(0xff, 0xfb, 0x90, 0x64);
 
 async function listen(t, server, port = 0) {
@@ -162,11 +165,29 @@ test('aborting streamed playback reaches the provider and does not resend chat',
   })]);
   assert.equal(seen.middleware.filter(({ url }) => url === '/api/sendMessage').length, 1);
   assert.equal(seen.voice.length, 2);
-  const followup = await request('/api/turn', { headers: { 'Content-Type': 'audio/wav', 'X-Call-Id': id, 'X-Speech-Interrupt': '1' }, body: audio });
+  const followup = await request('/api/turn', { headers: { 'Content-Type': 'audio/wav', 'X-Call-Id': id, 'X-Speech-Interrupt': '1', 'X-Interrupted-Reply': replyId }, body: audio });
   assert.equal(followup.status, 200);
   const messages = seen.middleware.filter(({ url }) => url === '/api/sendMessage');
   assert.equal(messages.length, 2);
   assert.deepEqual(messages[1].body, Buffer.concat([string(`(INTERRUPT) ${transcript}`), Buffer.from([0x10, 1])]));
+});
+
+for (const complete of [true, false]) test(`barge-in excerpt uses ${complete ? 'full duration' : 'estimated duration'} and is consumed on chat acceptance`, async t => {
+  const words = Array.from({ length: 30 }, (_, i) => `word${i + 1}`);
+  const { open, turn, speech, request, behavior, seen } = await harness(t, { behavior: { reply: words.join(' ') } });
+  const id = await open();
+  const { replyId } = await (await turn(id)).json();
+  await (await speech(id, replyId)).arrayBuffer();
+  const headers = { 'X-Call-Id': id, 'Content-Type': 'audio/wav', 'X-Speech-Interrupt': '1', 'X-Interrupted-Reply': replyId,
+    'X-Played-Ms': '6000', ...(complete ? { 'X-Duration-Ms': '15000' } : {}) };
+  behavior.reply = 'https://example.invalid'; // Accepted by chat, but cannot be spoken.
+  assert.equal((await request('/api/turn', { headers, body: audio })).status, 502);
+  behavior.reply = reply;
+  assert.equal((await request('/api/turn', { headers, body: audio })).status, 200);
+  const end = complete ? 12 : 15;
+  const note = `(INTERRUPT) [Воспроизведено ${complete ? '40' : 'примерно 50'}%. Примерно до слов: «${words.slice(end - 10, end).join(' ')}».]\n`;
+  const sends = seen.middleware.filter(x => x.url.endsWith('/sendMessage'));
+  assert.deepEqual(sends.map(x => x.body), ['', note, ''].map(prefix => Buffer.concat([string(prefix + transcript), Buffer.from([16, 1])])));
 });
 
 test('422 keeps the call available and quotas run before opening more provider requests', async (t) => {

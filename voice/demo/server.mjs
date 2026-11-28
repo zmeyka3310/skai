@@ -52,6 +52,19 @@ function spokenText(text) {
     .replace(/\n{3,}/g, '\n\n').trim();
 }
 
+function interruptionNote(headers, spoken) {
+  if (headers['x-speech-interrupt'] !== '1' || !spoken || spoken.marked || headers['x-interrupted-reply'] !== spoken.id) return '';
+  const marker = '(INTERRUPT) ';
+  if (!/^\d{1,7}$/.test(headers['x-played-ms'])) return marker;
+  const elapsed = Number(headers['x-played-ms']);
+  const words = spoken.text.split(/\s+/u);
+  const duration = /^\d{1,7}$/.test(headers['x-duration-ms']) && Number(headers['x-duration-ms']);
+  const fraction = Math.min(1, duration ? elapsed / duration : elapsed / 1000 * 2.5 / words.length);
+  const end = Math.floor(fraction * words.length);
+  const excerpt = words.slice(Math.max(0, end - 10), end).join(' ');
+  return `${marker}[Воспроизведено ${duration ? '' : 'примерно '}${Math.round(fraction * 100)}%. ${excerpt ? `Примерно до слов: «${excerpt}».` : 'До конца первого слова.'}]\n`;
+}
+
 export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, now = Date.now,
   callLimit = 12, requestLimit = 120, turnLimit = 16 }) {
   const local = new URL(origin);
@@ -159,7 +172,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
           // After dispatch, assume the chat may have run unless middleware explicitly rejected
           // it before forwarding or we successfully received its complete protobuf reply.
           call.deliveryUnknown = true;
-          const prefix = req.headers['x-speech-interrupt'] === '1' ? '(INTERRUPT) ' : '';
+          const prefix = interruptionNote(req.headers, call.lastSpoken);
           const sent = await request(`${middleware}/sendMessage`, {
             method: 'POST', headers: { 'Content-Type': pb, Accept: pb, Cookie: call.cookie },
             body: message.encode({ text: prefix + value.text.trim(), client: true }).finish(),
@@ -174,6 +187,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
           const reply = message.decode(await readResponse(sent, 24_000));
           if (reply.client || typeof reply.text !== 'string' || !reply.text.trim()) throw new HttpError(502);
           call.deliveryUnknown = false;
+          if (prefix) call.lastSpoken.marked = true;
           const text = spokenText(reply.text);
           if (!text || Buffer.byteLength(text) > 6000) throw new HttpError(502);
           if (closed.aborted || callSignal.aborted) return;
@@ -188,6 +202,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
       if (call.busy || call.speech || !call.pending || req.headers['x-reply-id'] !== call.pending.id) throw new HttpError(409);
       takeVoice();
       const { text } = call.pending;
+      call.lastSpoken = call.pending;
       call.pending = undefined;
       const speech = new AbortController();
       call.speech = speech;

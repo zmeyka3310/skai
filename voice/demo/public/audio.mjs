@@ -29,7 +29,12 @@ export async function playMp3(audio, response, outerSignal, onPlaying) {
     if (reader) void reader.cancel().catch(() => {});
   };
   signal.addEventListener('abort', stop, { once: true });
-  audio.addEventListener('playing', onPlaying, { once: true });
+  let complete = false;
+  const playingEvent = () => onPlaying(() => ({
+    playedMs: Math.round(audio.currentTime * 1000),
+    durationMs: complete && Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : undefined,
+  }));
+  audio.addEventListener('playing', playingEvent, { once: true });
   try {
     signal.throwIfAborted();
     if (globalThis.MediaSource?.isTypeSupported('audio/mpeg') && response.body) {
@@ -58,6 +63,7 @@ export async function playMp3(audio, response, outerSignal, onPlaying) {
       }
       if (!buffer.buffered.length) throw new Error('Empty audio');
       media.endOfStream();
+      complete = true;
       await (playing ?? audio.play());
       await finished;
     } else {
@@ -68,11 +74,12 @@ export async function playMp3(audio, response, outerSignal, onPlaying) {
       audio.src = url;
       const finished = event(audio, 'ended', signal);
       void finished.catch(() => {});
+      complete = true;
       await audio.play();
       await finished;
     }
   } finally {
-    audio.removeEventListener('playing', onPlaying);
+    audio.removeEventListener('playing', playingEvent);
     if (!signal.aborted) cleanup.abort();
     else if (url) stop();
     signal.removeEventListener('abort', stop);

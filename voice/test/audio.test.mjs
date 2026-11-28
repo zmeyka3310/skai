@@ -43,7 +43,7 @@ test('barge-in cuts playback synchronously and never replays a stale reply', asy
     send: async (text, marked) => { sent.push([text, marked]); return `reply-${text}`; },
     play: (id, signal, onPlaying) => {
       played.push([id, signal]);
-      onPlaying();
+      onPlaying(() => ({ playedMs: signal.aborted ? 0 : 1340, durationMs: 4200 }));
       return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
     },
     state: (state) => states.push(state), problem: (...args) => errors.push(args),
@@ -56,7 +56,7 @@ test('barge-in cuts playback synchronously and never replays a stale reply', asy
   assert.equal(states.at(-1), 'recording');
   flow.finish('interrupt');
   await tick();
-  assert.deepEqual(sent, [['first', false], ['interrupt', true]]);
+  assert.deepEqual(sent, [['first', false], ['interrupt', { replyId: 'reply-first', playedMs: 1340, durationMs: 4200 }]]);
   assert.deepEqual(played.map(([id]) => id), ['reply-first', 'reply-interrupt']);
   assert.deepEqual(errors, []);
   flow.close();
@@ -67,7 +67,7 @@ test('speech cutoff survives an unclear turn; manual cutoff and synthesis alone 
   const sent = [];
   const flow = turns({
     send: async (text, marked) => {
-      sent.push([text, marked]);
+      sent.push([text, Boolean(marked)]);
       if (text === 'unclear') throw Object.assign(new Error(), { status: 204 });
       return text;
     },
