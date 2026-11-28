@@ -57,7 +57,7 @@ html:not(.gl) .emblem::after {
 [data-state='connecting'] { --wash: #698a5935; }
 [data-state='listening'], [data-state='recording'] { --wash: #649d263b; }
 [data-state='thinking'] { --wash: #b64f163f; }
-[data-state='synthesizing'], [data-state='speaking'] { --wash: #407e8040; }
+[data-state='synthesizing'], [data-state='buffering'], [data-state='speaking'] { --wash: #407e8040; }
 html:not(.gl) [data-state='thinking'] .emblem::after { filter: sepia(.85) saturate(1.8); }
 html:not(.gl) [data-state='speaking'] .emblem::after { filter: hue-rotate(80deg) saturate(.6); }
 .copy { max-width: 37rem; }
@@ -98,4 +98,7 @@ kbd { padding: .15rem .34rem; border: 1px solid var(--line); border-radius: .3re
   #status { font-size: 2.3rem; }
   .dock { max-width: 25rem; margin: 0; }
 }
-@media (prefers-reduced-motion: reduce) { button { transition: none; } button:hover:enabled { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+  button:hover:enabled { transform: none; }
+}

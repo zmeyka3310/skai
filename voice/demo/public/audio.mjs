@@ -55,7 +55,7 @@ function event(target, type, signal, errorTarget = target) {
   });
 }
 
-export async function playMp3(audio, response, outerSignal, onPlaying) {
+export async function playMp3(audio, response, outerSignal, onPlaying, onWaiting) {
   const cleanup = new AbortController();
   const signal = AbortSignal.any([outerSignal, cleanup.signal, AbortSignal.timeout(120_000)]);
   let url;
@@ -74,7 +74,8 @@ export async function playMp3(audio, response, outerSignal, onPlaying) {
     playedMs: Math.round(audio.currentTime * 1000),
     durationMs: complete && Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : undefined,
   }));
-  audio.addEventListener('playing', playingEvent, { once: true });
+  audio.addEventListener('playing', playingEvent);
+  audio.addEventListener('waiting', onWaiting);
   try {
     signal.throwIfAborted();
     if (globalThis.MediaSource?.isTypeSupported('audio/mpeg') && response.body) {
@@ -120,6 +121,7 @@ export async function playMp3(audio, response, outerSignal, onPlaying) {
     }
   } finally {
     audio.removeEventListener('playing', playingEvent);
+    audio.removeEventListener('waiting', onWaiting);
     if (!signal.aborted) cleanup.abort();
     else if (url) stop();
     signal.removeEventListener('abort', stop);

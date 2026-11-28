@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { playMp3 } from '../demo/public/audio.mjs';
 import { Detector } from '../demo/public/detector.mjs';
 import { turns } from '../demo/public/turns.mjs';
 import { isWav, maxWav } from '../wav.mjs';
@@ -33,6 +34,54 @@ test('detector ignores silence, a brief bump and DC; retains pre-roll and caps a
 });
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('playback forwards buffering and resumption events and removes its listeners', { timeout: 2000 }, async () => {
+  const { promise: started, resolve: start } = Promise.withResolvers();
+  class FakeAudio extends EventTarget {
+    currentTime = 0;
+    duration = 2;
+    play() { this.dispatchEvent(new Event('playing')); start(); return Promise.resolve(); }
+    pause() {}
+    load() {}
+    removeAttribute() {}
+  }
+  const audio = new FakeAudio();
+  const states = [];
+  const finished = playMp3(audio, new Response(new Blob(['fixture'], { type: 'audio/mpeg' })), new AbortController().signal,
+    position => states.push(position().playedMs), () => states.push('waiting'));
+  await started;
+  audio.dispatchEvent(new Event('waiting'));
+  audio.currentTime = .75;
+  audio.dispatchEvent(new Event('playing'));
+  audio.dispatchEvent(new Event('ended'));
+  await finished;
+  audio.dispatchEvent(new Event('waiting'));
+  audio.dispatchEvent(new Event('playing'));
+  assert.deepEqual(states, [0, 'waiting', 750]);
+});
+
+test('buffering pauses the speaking state without losing the interruption position', async () => {
+  const states = [];
+  const marks = [];
+  let playing, waiting;
+  const flow = turns({
+    send: async (text, marked) => { marks.push(marked); return text; },
+    play: (id, signal, onPlaying, onWaiting) => {
+      playing = onPlaying; waiting = onWaiting;
+      return new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+    },
+    state: value => states.push(value), problem: error => assert.fail(error),
+  });
+  flow.start(); flow.finish('reply'); await tick();
+  waiting(); assert.equal(states.at(-1), 'synthesizing');
+  playing(() => ({ playedMs: 650 })); assert.equal(states.at(-1), 'speaking');
+  waiting(); assert.equal(states.at(-1), 'buffering');
+  playing(() => ({ playedMs: 900 })); assert.equal(states.at(-1), 'speaking');
+  waiting(); flow.start(); playing(); assert.equal(states.at(-1), 'recording');
+  flow.finish('follow-up'); await tick();
+  assert.deepEqual(marks, [false, { replyId: 'reply', playedMs: 900 }]);
+  flow.close();
+});
 
 test('barge-in cuts playback synchronously and never replays a stale reply', async () => {
   const sent = [];

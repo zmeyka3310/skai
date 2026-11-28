@@ -68,8 +68,7 @@ void soundstage(inout vec4 light, vec2 p, float px, float x, float t, float weig
 
 void main() {
   vec2 centered = 2.*gl_FragCoord.xy-uRes;
-  // The outer orbit reaches about 1.1; leave room for it and its glow even
-  // when the canvas is taller than it is wide or the orbit rotates upright.
+  // Leave room for the full tilted orbit and its glow on either axis.
   float fit = min(uRes.x,uRes.y)/1.24;
   vec2 p = centered/fit;
   float px = 2./fit, t = .48*uTime;
@@ -319,7 +318,7 @@ export function visual(canvas) {
     return { node, ranges, spectrum: new Uint8Array(node.frequencyBinCount), buffer: new Float32Array(node.fftSize) };
   }
   return {
-    state(next) { state = next; },
+    state(next) { state = next === 'buffering' ? 'synthesizing' : next; },
     attach(context, source, audio) {
       try {
         mic = channel(context);

@@ -102,6 +102,18 @@ async function harness(t, options = {}) {
   return { request, open, turn, speech, behavior, seen, voice, local };
 }
 
+test('empty upstream speech is rejected by the voice service and demo', async (t) => {
+  const { voice, open, turn, speech } = await harness(t, { behavior: { stream: res => res.end() } });
+  const direct = await fetch(`${voice}/speak`, {
+    method: 'POST', headers: { Authorization: `Bearer ${voiceToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: reply }),
+  });
+  assert.equal(direct.status, 502);
+  const id = await open();
+  const { replyId } = await (await turn(id)).json();
+  assert.equal((await speech(id, replyId)).status, 502);
+});
+
 test('production paths: HTTPS Host/Origin, redirect and assets, scoped calls, bearer-gated raw API', async (t) => {
   const { request, open, turn, speech, voice, local, seen } = await harness(t, { production: true });
   const alias = await request('?from=smoke', { method: 'GET', redirect: 'manual', headers: { 'Sec-Fetch-Site': 'cross-site' } });
@@ -109,9 +121,15 @@ test('production paths: HTTPS Host/Origin, redirect and assets, scoped calls, be
   assert.equal(alias.headers.get('location'), '/voice-demo/?from=smoke');
   const page = await request('/', { method: 'GET', headers: { 'Sec-Fetch-Site': 'cross-site' } });
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /src="\.\/app\.mjs"/);
+  const html = await page.text();
+  assert.match(html, /src="\.\/app\.mjs"/);
+  assert.match(html, /<canvas id="field"/);
+  assert.doesNotMatch(html, /mascot|lottie/);
   for (const file of ['style.css', 'app.mjs', 'capture.mjs', 'audio.mjs', 'detector.mjs', 'turns.mjs', 'visual.mjs']) {
     assert.equal((await request(`/${file}`, { method: 'GET' })).status, 200);
+  }
+  for (const file of ['mascot.mjs', 'lottie.js', 'mascot.json', 'mascot-quiet.json', 'mascot-think.json']) {
+    assert.equal((await request(`/${file}`, { method: 'GET' })).status, 404);
   }
   assert.equal((await request('/wait.wav', { method: 'GET' })).status, 404);
   assert.equal((await request('/', { method: 'GET', headers: { Host: 'wrong.example.test' } })).status, 403);

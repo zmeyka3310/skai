@@ -48,6 +48,8 @@ export function turns({ send, play, state, problem }) {
           audible = () => ({ replyId: reply, ...position?.() });
           state('speaking');
         }
+      }, () => {
+        if (!own.signal.aborted && audible) state('buffering');
       });
     } catch (error) {
       if (!own.signal.aborted) problem(error, 'play');
