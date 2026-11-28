@@ -14,6 +14,7 @@ const toolViews = {
 }
 type Turn = { at: string, user: string, reply: string, truncated: boolean, tools?: (keyof typeof toolViews)[] }
 const base = `${useRuntimeConfig().app.baseURL}api/conversations`
+const props = defineProps<{ revision: number }>()
 const emit = defineEmits<{ expired: [] }>()
 const list = shallowRef<{ threads: Thread[], page: number, hasNext: boolean }>()
 const selected = shallowRef<Thread>()
@@ -25,11 +26,17 @@ const listError = ref(false)
 const detailError = ref(false)
 let listRequest: AbortController | undefined
 let detailRequest: AbortController | undefined
+let listPage = 1
+let listPending = false
+let detailPending = false
+const olderLoaded = ref(false)
+const newerAvailable = ref(false)
 const date = (at: string) => new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at))
 const title = (thread: Thread) => `${thread.channel === 'voice' ? 'Звонок' : 'Чат'} · ${thread.id.split('-')[1]?.slice(0, 10)}`
 const chronological = computed(() => [...(turns.value ?? [])].reverse())
 
 async function loadList(page: number) {
+  listPage = page
   listRequest?.abort()
   const request = new AbortController()
   listRequest = request; fetching.value = true; listError.value = false
@@ -40,23 +47,53 @@ async function loadList(page: number) {
     if (request.signal.aborted) return
     if (error?.statusCode === 401) emit('expired')
     else listError.value = true
-  } finally { if (listRequest === request) fetching.value = false }
+  } finally {
+    if (listRequest === request && !request.signal.aborted) {
+      fetching.value = false
+      if (listPending) { listPending = false; void loadList(listPage) }
+    }
+  }
 }
 
-async function loadThread(thread: Thread, before?: number) {
+async function loadThread(thread: Thread, before?: number, background = false) {
   detailRequest?.abort()
   const request = new AbortController()
   detailRequest = request; reading.value = true; detailError.value = false
-  if (!before) { selected.value = thread; turns.value = undefined; next.value = null }
+  if (!before && !background) {
+    selected.value = thread; turns.value = undefined; next.value = null
+    olderLoaded.value = false; newerAvailable.value = false
+  }
   try {
     const result = await $fetch<{ turns: Turn[], next: number | null }>(`${base}/${thread.id}`, { query: { before }, signal: request.signal, retry: 0, timeout: 8000 })
-    if (detailRequest === request) { turns.value = [...(turns.value ?? []), ...result.turns]; next.value = result.next }
+    if (detailRequest === request) {
+      turns.value = before ? [...(turns.value ?? []), ...result.turns] : result.turns
+      next.value = result.next
+      if (before) olderLoaded.value = true
+    }
   } catch (error: any) {
     if (request.signal.aborted) return
     if (error?.statusCode === 401) emit('expired')
     else detailError.value = true
-  } finally { if (detailRequest === request) reading.value = false }
+  } finally {
+    if (detailRequest === request && !request.signal.aborted) {
+      reading.value = false
+      if (detailPending) { detailPending = false; refreshThread() }
+    }
+  }
 }
+
+function refreshThread() {
+  if (!selected.value) return
+  if (reading.value) detailPending = true
+  else if (olderLoaded.value) newerAvailable.value = true
+  else void loadThread(selected.value, undefined, true)
+}
+
+watch(() => props.revision, () => {
+  if (fetching.value) listPending = true
+  else void loadList(listPage)
+  refreshThread()
+})
 
 onMounted(() => { void loadList(1) })
 onUnmounted(() => { listRequest?.abort(); detailRequest?.abort() })
@@ -82,6 +119,7 @@ onUnmounted(() => { listRequest?.abort(); detailRequest?.abort() })
       <p v-if="detailError" role="alert" class="error-text">Не удалось загрузить сообщения.</p>
       <p v-else-if="reading && !turns" role="status" class="empty">Загружаем сообщения…</p>
       <p v-else-if="selected && !turns?.length" class="empty">Нет сохранённых сообщений.</p>
+      <UiButton v-if="selected && newerAvailable" :disabled="reading" @click="loadThread(selected)">Проверить новые сообщения</UiButton>
       <UiButton v-if="selected && next" :disabled="reading" @click="loadThread(selected, next)">Более ранние сообщения</UiButton>
       <article v-for="(turn, i) in chronological" :key="`${turn.at}-${i}`" class="transcript-turn">
         <time class="mono" :datetime="turn.at">{{ date(turn.at) }} МСК</time>

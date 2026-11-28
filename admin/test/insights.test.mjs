@@ -56,9 +56,25 @@ test('dialogues use the latest observation, exclude handoffs and unknowns from r
     row('four', -2, 'unknown', 'voice'), row('old', -30, 'success'), { type: 'turn', kind: 'agent', at: at(-1), channel: 'chat' }]
   const all = aggregate({ events }, { range: '24h', channel: 'all', now })
   assert.deepEqual(all.outcomes, { success: 1, failure: 1, handoff: 1, unknown: 1, total: 4, decided: 2, rate: .5 })
-  assert.equal(all.dialogueActivity.reduce((sum, slot) => sum + slot.chat + slot.voice, 0), 4)
+  assert.equal(all.dialogueActivity.reduce((sum, slot) => sum + slot.chat + slot.voice, 0), 1)
   assert.doesNotMatch(JSON.stringify(all), /"dialogue":/)
   assert.equal(aggregate({ events }, { range: '24h', channel: 'voice', now }).outcomes.rate, null)
+})
+
+test('Overview dialogue chart uses twelve five-minute buckets regardless of reporting period', () => {
+  const dialogue = (id, offset, channel) => ({ type: 'dialogue', dialogue: id, at: at(offset), channel, outcome: 'unknown' })
+  const events = [dialogue('old', -2, 'chat'), dialogue('edge', -1, 'chat'), dialogue('same', -0.5, 'voice'), dialogue('same', 0, 'voice')]
+  const snapshot = (range, channel, time = now) => aggregate({ events }, { range, channel, now: time })
+  const day = snapshot('24h', 'all')
+  assert.equal(day.outcomes.total, 3)
+  assert.deepEqual(day.dialogueActivity, snapshot('30d', 'all').dialogueActivity)
+  assert.equal(day.dialogueActivity.length, 12)
+  assert.equal(Date.parse(day.dialogueActivity[1].at) - Date.parse(day.dialogueActivity[0].at), 300000)
+  assert.equal(day.dialogueActivity[0].chat, 1)
+  assert.equal(day.dialogueActivity[11].voice, 1)
+  assert.equal(snapshot('24h', 'chat').dialogueActivity[11].voice, 0)
+  assert.equal(day.refreshAfterMs, 15000)
+  assert.equal(snapshot('24h', 'all', now + 1).dialogueActivity[0].chat, 0)
 })
 
 test('snapshots identify the next time-driven transition without a write', () => {
