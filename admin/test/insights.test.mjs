@@ -95,6 +95,18 @@ test('snapshots identify the next time-driven transition without a write', () =>
   assert.equal(aggregate({ demoAlert }, { ...options, demo: true, now: Date.parse(at(1)) }).network.demoAlert, null)
 })
 
+test('an open incident stays active on Overview until a real finish is recorded', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'skai-open-incident-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const writer = analyticsWriter(dir)
+  const outage = { address_key: 'невский пр|28', from: at(-100), until: null, eta_known: false }
+  const snapshot = async () => (await getInsights({ dir, range: '24h', channel: 'all', now })).network
+  await writer.outages([outage]); const open = await snapshot()
+  assert.equal(open.active, 1); assert.equal(open.outages[0].until, null); assert.equal(open.outages[0].etaKnown, false)
+  await writer.outages([{ ...outage, until: at(0) }]); const finished = await snapshot()
+  assert.equal(finished.active, 0); assert.equal(finished.outages[0].status, 'ended'); assert.equal(finished.outages[0].until, at(0))
+})
+
 test('projection is allowlisted; demo alert is isolated; missing and malformed files are reported', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'skai-insights-'))
   t.after(() => rm(dir, { recursive: true, force: true }))

@@ -29,7 +29,7 @@ const statuses: Record<string, string> = { active: 'Активна', scheduled: 
     <UiCard v-if="!signalsOnly && network.outages.length" class="panel">
       <div class="panel-head"><h2>Подтверждённые аварии</h2></div>
       <div v-for="outage in network.outages.slice(0, full ? 30 : 4)" :key="`${outage.address}-${outage.from}`" class="list-row">
-        <div class="row-main">{{ address(outage.address) }}<small>{{ date(outage.from) }} → {{ outage.etaKnown ? date(outage.until) : '—' }}</small></div>
+        <div class="row-main">{{ address(outage.address) }}<small>{{ date(outage.from) }} → {{ outage.until && (outage.etaKnown || outage.status === 'ended') ? date(outage.until) : 'Срок неизвестен' }}</small></div>
         <span class="tag">{{ statuses[outage.status] }}</span>
       </div>
     </UiCard>

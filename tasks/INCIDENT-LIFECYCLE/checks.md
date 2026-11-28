@@ -1,0 +1,8 @@
+# Verification
+
+- `cd admin && npm run build && npm test`: production bundle and 12 unit tests passed, including an open outage older than the dashboard range, its transition to finished, overlap with a future scheduled outage, and preservation of a timed outage's ETA when attaching a report.
+- `cd admin && SKAI_PLAYWRIGHT_MODULE=<local playwright-core/index.mjs> SKAI_CHROME=<local Chrome executable> npm run test:smoke`: passed with real DSH and admin HTTP services and a scripted agent. Chrome submitted and finished a manual outage, and promoted a report by clicking its own row. HTTP assertions covered authentication/origin, invalid input, failed persistence without publication, a catalog building outside the manual picker, reuse of report identity, recovery after SIGKILL, actual finish time, and immediate exclusion of a finished incident from address facts.
+- `bash deploy/update.test.sh`: offline one-script deployment ordering check passed. No deployment performed.
+- Additional domain check using the bundled 268,068-building catalog: promotion attached to an already-open incident, completion persisted across reload, and a later incident at the same address remained open when an old finish or promotion was retried.
+- After the review fixes the full Chromium smoke also passed for mixed legacy data (including an invalid null end) and verified that report links are absent from the general outage API.
+- Final regression: an overlapping ops replacement of a timed outage with an attached report is rejected. Reload leaves exactly one active row with its original ETA and report association. All 12 admin unit tests and Chromium smoke passed after the fix.

@@ -22,6 +22,8 @@ import {
   billing,
   buildingKey,
   clearOutage,
+  changeIncident,
+  deskOutages,
   listOutages,
   listTariffs,
   loadOutages,
@@ -539,16 +541,16 @@ function json(response, status, payload) {
 await mkdir(dirname(OUTAGES_FILE), { recursive: true });
 const writerLock = lockOutageWriter(join(dirname(OUTAGES_FILE), 'outage-writer.sqlite'));
 const reports = incidentReports(join(dirname(OUTAGES_FILE), 'incident-reports.sqlite'));
-await loadOutages(OUTAGES_FILE);
 await loadSignals(SIGNALS_FILE);
 const routerPath = ["toh.json", "toh.json.gz", "routers.csv"]
   .map((name) => join(ROOT, "data", name))
   .find((path) => existsSync(path));
 const routerRows = routerPath ? await loadRouters(routerPath) : 0;
-const coveragePath = ["coverage.json", "coverage.json.gz"]
+const coveragePath = process.env.SKAI_COVERAGE_FILE ?? ["coverage.json", "coverage.json.gz"]
   .map((name) => join(ROOT, "data", name))
   .find((path) => existsSync(path));
 const coverageRows = coveragePath ? await loadCoverage(coveragePath) : 0;
+await loadOutages(OUTAGES_FILE);
 await loadConfig(CONFIG_FILE);
 await saveSignals(SIGNALS_FILE);
 await analytics.start();
@@ -860,7 +862,11 @@ async function publishOutage(payload) {
   if (outage) await analytics.outages(listOutages());
   return outage;
 }
-const desk = process.env.SKAI_INCIDENT_SOCKET && await listenIncidentDesk(process.env.SKAI_INCIDENT_SOCKET, { reports, listOutages, publish: publishOutage });
+const desk = process.env.SKAI_INCIDENT_SOCKET && await listenIncidentDesk(process.env.SKAI_INCIDENT_SOCKET, { reports, listOutages: deskOutages, async change(input) {
+  const result = changeIncident(OUTAGES_FILE, input);
+  if (result.code < 300) await analytics.outages(listOutages());
+  return result;
+} });
 server.listen(PORT, HOST, () => {
   process.stderr.write(`skai dsh-server on http://${HOST}:${PORT}\n`);
   // One runtime for every mode; warm it so the first turn does not pay profile + model-list startup.
