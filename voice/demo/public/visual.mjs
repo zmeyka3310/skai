@@ -45,8 +45,8 @@ void vortex(inout vec4 light, vec2 p, float px, float t, float weight) {
 
 // Stretch the sound stage across the available canvas, but retain a circular
 // core even on a narrow phone. Frequency runs from low at centre to high at tips.
-void soundstage(inout vec4 light, vec2 p, float px, float t, float weight, float speak, vec3 ink) {
-  float x = p.x/(uRes.x/uRes.y), f = abs(x);
+void soundstage(inout vec4 light, vec2 p, float px, float x, float t, float weight, float speak, vec3 ink) {
+  float f = abs(x);
   float env = 1.-smoothstep(.76,.99,f);
   vec3 data = texture2D(uSound,vec2(f,.5)).rgb;
   float level = mix(uVoice.x,uVoice.y,speak);
@@ -67,8 +67,12 @@ void soundstage(inout vec4 light, vec2 p, float px, float t, float weight, float
 }
 
 void main() {
-  vec2 p = (2.*gl_FragCoord.xy-uRes)/uRes.y;
-  float px = 2./uRes.y, t = .48*uTime;
+  vec2 centered = 2.*gl_FragCoord.xy-uRes;
+  // The outer orbit reaches about 1.1; leave room for it and its glow even
+  // when the canvas is taller than it is wide or the orbit rotates upright.
+  float fit = min(uRes.x,uRes.y)/1.24;
+  vec2 p = centered/fit;
+  float px = 2./fit, t = .48*uTime;
   float lift = uVoice.x, twist = uVoice.y;
   vec4 light = vec4(0.);
   vec3 lime = vec3(.64,.90,.29), jade = vec3(.21,.59,.43), pearl = vec3(.81,.94,.94);
@@ -156,7 +160,7 @@ void main() {
       over(light,mix(pearl,jade,reach),synth*sin(3.14159*reach)*(line(path,px*1.8)+.18*exp(-28.*abs(path))));
     }
   }
-  if (sound>.001) soundstage(light,p,px,t,sound,speak/max(sound,.001),mix(lime,pearl,speak/max(sound,.001)));
+  if (sound>.001) soundstage(light,p,px,centered.x/uRes.x,t,sound,speak/max(sound,.001),mix(lime,pearl,speak/max(sound,.001)));
   gl_FragColor = vec4(light.rgb/max(light.a,.00001),light.a);
 }
 `;
