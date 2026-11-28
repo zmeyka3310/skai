@@ -15,7 +15,19 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Decider } from "./decider.js";
 import { DshRuntime } from "./dsh.js";
-import { billing, bookVisit, listTariffs, lookupAddress, routerVerdict, visitWindows } from "./synth.js";
+import {
+  billing,
+  bookVisit,
+  clearOutage,
+  listOutages,
+  listTariffs,
+  loadOutages,
+  lookupAddress,
+  routerVerdict,
+  saveOutages,
+  setOutage,
+  visitWindows,
+} from "./synth.js";
 import { CATEGORY, decodeDshMessage, decodeIngressMessage, encodeDshHistory, encodeIngressMessage } from "./wire.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -25,6 +37,7 @@ const HOST = process.env.HOST ?? "127.0.0.1";
 const DSH_HOME = process.env.SKAI_DSH_HOME ?? join(ROOT, "var", "dsh-home");
 const AGENT_CWD = process.env.AGENT_CWD ?? join(ROOT, "var", "agent-workspace");
 const VAR = join(ROOT, "var");
+const OUTAGES_FILE = join(VAR, "outages.json");
 const BODY_LIMIT = 25 * 1024 * 1024;
 const BOOT = Date.now().toString(36);
 
@@ -281,6 +294,8 @@ function json(response, status, payload) {
   response.end(body);
 }
 
+await loadOutages(OUTAGES_FILE);
+
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
   try {
@@ -363,6 +378,22 @@ const server = createServer(async (request, response) => {
     // Tool-facing synthetic data (the mode agents call these).
     if (request.method === "GET" && url.pathname === "/v1/facts/billing") return json(response, 200, billing());
     if (request.method === "GET" && url.pathname === "/v1/visit/windows") return json(response, 200, visitWindows());
+    if (request.method === "GET" && url.pathname === "/v1/ops/outages") return json(response, 200, { outages: listOutages() });
+    if (request.method === "POST" && url.pathname === "/v1/ops/outages") {
+      const payload = JSON.parse((await readBody(request)).toString("utf8") || "{}");
+      if (!payload.street || !payload.house || !payload.from || !payload.until) {
+        return json(response, 400, { error: "street, house, from and until are required" });
+      }
+      const outage = setOutage(payload);
+      await saveOutages(OUTAGES_FILE);
+      return json(response, 200, { outage, outages: listOutages() });
+    }
+    if (request.method === "DELETE" && url.pathname === "/v1/ops/outages") {
+      const addressKey = url.searchParams.get("address_key") ?? undefined;
+      const removed = clearOutage({ address_key: addressKey });
+      await saveOutages(OUTAGES_FILE);
+      return json(response, 200, { removed, outages: listOutages() });
+    }
     if (request.method === "GET" && url.pathname.startsWith("/v1/facts/")) {
       const kind = url.pathname.split("/").pop();
       const args = Object.fromEntries(url.searchParams);

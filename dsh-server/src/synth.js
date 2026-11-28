@@ -5,12 +5,29 @@ const streetNorm = (street) =>
     .toLowerCase()
     .replace(/ё/g, "е")
     .replace(/[.,]/g, " ")
-    .replace(/\b(проспект|пр-т|пр)\b/g, "пр")
-    .replace(/\b(улица|ул)\b/g, "ул")
+    .replace(/(^|\s)(проспект|пр-т|пр)(?=\s|$)/gu, "$1пр")
+    .replace(/(^|\s)(улица|ул)(?=\s|$)/gu, "$1ул")
     .replace(/\s+/g, " ")
     .trim();
 
 const key = (street, house) => `${streetNorm(street)}|${String(house).trim().toLowerCase()}`;
+
+const TYPE_WORDS = /(^|\s)(проспект|пр|улица|ул|переулок|пер|бульвар|б-р|набережная|наб|площадь|пл|шоссе|ш)(?=\s|$)/gu;
+const streetCore = (street) => streetNorm(street).replace(TYPE_WORDS, " ").replace(/\s+/g, " ").trim();
+
+/** Tolerant address match: "Невский 28" and "Невский проспект, 28" are the same house. */
+const findHouse = (street, house) => {
+  const number = String(house).trim().toLowerCase();
+  const core = streetCore(street);
+  for (const [houseKey, entry] of HOUSES) {
+    if (entry.house.toLowerCase() !== number && String(entry.house) !== String(house).trim()) continue;
+    const canonical = streetCore(entry.street);
+    if (canonical === core || canonical.startsWith(`${core} `) || core.startsWith(`${canonical} `)) {
+      return { key: houseKey, entry };
+    }
+  }
+  return null;
+};
 
 const HOUSE_LIST = [
   { street: "Невский проспект", house: "28", area: "Центральный", status: "connected", technology: "fiber", max_mbps: 1000, eta: null },
@@ -35,15 +52,71 @@ const ROUTERS = [
   { model: "Роутер SkyNet", ports_mbps: 1000, wifi: "Wi-Fi 6", verdict: "ok", reason: null, skynet: true },
 ];
 
-const OUTAGES = [{ address_key: key("Невский проспект", "28"), until: "2026-11-27T23:00:00+03:00", scope: "оптика, весь дом", eta_known: true }];
+// Outages are demo data with an explicit window. Only a window that covers "now" is reported:
+// a finished outage must not come back as an invented story about "yesterday's works".
+let outages = [];
+
+const isActive = (outage, now = Date.now()) => {
+  const from = Date.parse(outage.from);
+  const until = Date.parse(outage.until);
+  return Number.isFinite(from) && Number.isFinite(until) && from <= now && now < until;
+};
+
+export function activeOutage(addressKey, now = Date.now()) {
+  return outages.find((outage) => outage.address_key === addressKey && isActive(outage, now)) ?? null;
+}
+
+export function listOutages(now = Date.now()) {
+  return outages.map((outage) => ({ ...outage, active: isActive(outage, now) }));
+}
+
+export async function loadOutages(file) {
+  const { readFile } = await import("node:fs/promises");
+  try {
+    const parsed = JSON.parse(await readFile(file, "utf8"));
+    if (Array.isArray(parsed)) outages = parsed;
+  } catch {
+    outages = [];
+  }
+}
+
+export async function saveOutages(file) {
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { dirname } = await import("node:path");
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, `${JSON.stringify(outages, null, 2)}\n`);
+}
+
+export function setOutage({ street, house, from, until, scope, services }) {
+  const addressKey = findHouse(street, house)?.key ?? key(street, house);
+  const outage = {
+    address_key: addressKey,
+    street,
+    house,
+    from,
+    until,
+    scope: scope ?? "весь дом",
+    services: services ?? ["интернет"],
+    eta_known: true,
+  };
+  outages = [...outages.filter((item) => item.address_key !== addressKey), outage];
+  return outage;
+}
+
+export function clearOutage({ address_key } = {}) {
+  const before = outages.length;
+  outages = address_key ? outages.filter((item) => item.address_key !== address_key) : [];
+  return before - outages.length;
+}
 
 const ref = (street, house) => `addr_${Buffer.from(key(street, house)).toString("base64url").slice(0, 12)}`;
 const byRef = (addressRef) => [...HOUSES.entries()].find(([k]) => ref(...k.split("|")) === addressRef);
 
 export function lookupAddress({ street, house, apartment }) {
-  const k = key(street, house);
-  const houseInfo = HOUSES.get(k);
-  const outage = OUTAGES.find((o) => o.address_key === k) ?? null;
+  const found = findHouse(street, house);
+  const k = found?.key ?? key(street, house);
+  const houseInfo = found?.entry;
+  const outage = houseInfo ? activeOutage(k) : null;
   if (!houseInfo) return { known: false, address_ref: ref(street, house), street, house, apartment: apartment ?? null };
   const tariffs = TARIFFS.filter((t) => houseInfo.status === "connected" && t.technology === houseInfo.technology && t.mbps <= houseInfo.max_mbps);
   return {
