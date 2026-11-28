@@ -9,19 +9,15 @@
   <script type="module" src="/app.mjs"></script>
 </head>
 <body>
-  <canvas id="field" aria-hidden="true"></canvas>
   <main id="card" data-state="idle">
     <span id="clock" hidden>00:00</span>
 
     <section class="stage">
-      <div class="line">
-        <span class="glyph" aria-hidden="true">
-          <span class="orb"></span>
-          <span class="bars"><i></i><i></i><i></i><i></i></span>
-        </span>
+      <div class="emblem" aria-hidden="true"><canvas id="field"></canvas></div>
+      <div class="copy">
         <h1 id="status" role="status">Готов к звонку</h1>
+        <p id="hint" class="hint">Спросите о домашнем интернете. Чтобы перебить Ская, просто начните говорить.</p>
       </div>
-      <p id="hint" class="hint">Спросите о домашнем интернете. Чтобы перебить Ская, просто начните говорить.</p>
     </section>
 
     <section class="dock">

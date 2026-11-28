@@ -1,4 +1,4 @@
-// Full-screen fluid gradient driven by local audio levels. Analysis stays in the
+// Marbled voice emblem driven by local audio levels. Analysis stays in the
 // browser: AnalyserNodes read the mic and the reply element, nothing is sent anywhere.
 
 const vertex = `
@@ -23,27 +23,27 @@ vec2 curl(vec2 p, vec2 pivot, float amount) {
 }
 
 void main() {
-  vec2 uv = gl_FragCoord.xy / uRes;
-  vec2 extent = uRes / max(uRes.x, uRes.y);
-  vec2 p = (uv - .5) * extent;
-  vec2 caller = vec2(.36, -.33) * extent;
-  vec2 agent = -caller;
-  float t = uTime;
-  vec2 drift = sin(uTravel + vec2(.24, .19)*t);
-  p = curl(p, caller + vec2(-.16,.12)*uVoice.x, .32*drift.x + 2.35*uVoice.x);
-  p = curl(p, agent + vec2(.17,-.14)*uVoice.y, -.38*drift.y - 2.65*uVoice.y);
+  vec2 p = (2.*gl_FragCoord.xy-uRes)/min(uRes.x,uRes.y);
+  float t = .52*uTime;
+  float a = atan(p.y,p.x+.00001);
+  float edge = .79 + (.052+.038*uVoice.x)*sin(3.*a+t+.5*sin(uTravel.x))
+                   + (.036+.033*uVoice.y)*cos(2.*a-.67*t+sin(uTravel.y)) + .018*sin(5.*a+.36*t);
+  float mask = 1.-smoothstep(edge-2./uRes.y,edge+2./uRes.y,length(p));
+  if (mask <= 0.) { gl_FragColor = vec4(0.); return; }
 
-  // Broad asymmetric folds share a middle tone. One edge can cross the
-  // other without leaving an outline, a ripple, or a pair of circular blobs.
-  float bend = .18*sin(4.2*p.y + .65*drift.y) + .10*sin(5.8*p.x - .23*t);
-  float seam = p.y - .52*p.x + bend + .09*drift.y;
-  float pearl = smoothstep(-.18, .44, seam + .24*uVoice.y);
-  float graphite = smoothstep(-.22, .13, -seam + .16*sin(4.*p.x + drift.x) + .32*uVoice.x);
-  float veil = smoothstep(-.28,.42,p.x + .55*p.y + .24*drift.x - .25);
-  vec3 ink = vec3(.036,.038,.042);
-  vec3 color = mix(ink, vec3(.85,.86,.88), pearl);
-  color = mix(color, vec3(.59,.57,.56), graphite*veil*(.4 + .6*uVoice.x));
-  gl_FragColor = vec4(color,1.);
+  // Two offset dye folds: broad pools separated by tight, nested threads.
+  vec2 q = curl(p, vec2(-.30,.14), 1.8+.45*sin(.62*t+uTravel.x)+1.45*uVoice.x);
+  q = curl(q, vec2(.32,-.22), -1.95+.42*cos(.71*t+uTravel.y)-1.62*uVoice.y);
+  float dye = q.y+.52*q.x + .23*sin(4.3*q.x-.28*t) + .12*cos(5.*q.y+.43*t);
+  dye += .028*sin(13.*q.x+4.*sin(3.*q.y)+.65*t);
+  float layer = .5+.5*sin(11.*dye+.85*cos(3.*q.x));
+  vec3 color = mix(vec3(.065,.12,.24),vec3(.19,.44,.71),smoothstep(.06,.95,layer));
+  vec3 accent = mix(vec3(.35,.77,.79),vec3(.57,.53,.83),smoothstep(-.45,.55,q.x+.34*uVoice.y-.34*uVoice.x));
+  color = mix(color,accent,.76*smoothstep(.40,.75,layer)*(1.-smoothstep(.83,.99,layer)));
+  float vein = sin(43.*dye + 1.7*sin(4.*q.x));
+  color = mix(color,vec3(.82,.91,.94),.75*smoothstep(.90,.995,vein)*smoothstep(.20,.66,layer));
+  color *= .84+.16*smoothstep(-.7,.7,p.y-p.x);
+  gl_FragColor = vec4(color,mask);
 }
 `;
 
@@ -103,7 +103,7 @@ export function visual(canvas) {
     const sample = (channel) => channel ? meter(channel.node, channel.buffer) : 0;
     const caller = sample(mic) * (state === 'recording' ? 1 : .55);
     const reply = state === 'speaking' ? sample(out) : 0;
-    const scale = Math.min(0.6, 900 / Math.max(1, canvas.clientWidth, canvas.clientHeight));
+    const scale = Math.min(window.devicePixelRatio || 1, 2, 512 / Math.max(1, canvas.clientWidth, canvas.clientHeight));
     const w = Math.max(1, Math.round(canvas.clientWidth * scale));
     const h = Math.max(1, Math.round(canvas.clientHeight * scale));
     if (canvas.width !== w || canvas.height !== h) {
@@ -132,7 +132,7 @@ export function visual(canvas) {
   }
   function init() {
     try {
-      gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, powerPreference: 'low-power' });
+      gl = canvas.getContext('webgl', { antialias: false, alpha: true, premultipliedAlpha: false, depth: false, powerPreference: 'low-power' });
       uniforms = gl && program(gl);
     } catch { uniforms = undefined; }
     schedule();
