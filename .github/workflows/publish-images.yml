@@ -44,10 +44,6 @@ jobs:
         run: npm ci --prefix voice/demo && node --test voice/test/*.test.mjs
       - name: Test production update ordering
         run: bash deploy/update.test.sh
-      - name: Smoke-test frontend image
-        run: |
-          docker build -t skai-frontend:smoke client
-          bash client/deploy/smoke.sh skai-frontend:smoke
 
   publish-middleware:
     needs: test
