@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Detector } from '../demo/public/detector.mjs';
 import { turns } from '../demo/public/turns.mjs';
+import { playPcm } from '../demo/public/audio.mjs';
 import { isWav, maxWav } from '../wav.mjs';
 
 test('detector ignores silence, a brief bump and DC; retains pre-roll and caps a long utterance', () => {
@@ -33,6 +34,32 @@ test('detector ignores silence, a brief bump and DC; retains pre-roll and caps a
 });
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('PCM plays split little-endian samples before EOF; interruption stops scheduled audio', async () => {
+  const chunks = [], sources = [];
+  let upstream, cancelled = false;
+  const response = new Response(new ReadableStream({ start(c) { upstream = c; }, cancel() { cancelled = true; } }));
+  const ctx = { currentTime: 1, createBuffer(channels, count, rate) {
+    assert.equal(channels, 1); assert.equal(rate, 24000);
+    const values = new Float32Array(count); chunks.push(values);
+    return { duration: count / rate, getChannelData: () => values };
+  }, createBufferSource() {
+    const s = { connect() {}, disconnect() {}, start(at) { this.at = at; }, stop() { this.stopped = true; this.onended(); } };
+    sources.push(s); return s;
+  } };
+  const cut = new AbortController(), playing = Promise.withResolvers();
+  const result = playPcm(ctx, response, cut.signal, playing.resolve);
+  upstream.enqueue(Uint8Array.of(0));
+  const rest = new Uint8Array(2400); rest[0] = 128; rest[2399] = 255;
+  upstream.enqueue(rest); await playing.promise;
+  assert.equal(chunks[0][0], -1);
+  const next = new Uint8Array(2399); next[0] = 127;
+  upstream.enqueue(next); await tick();
+  assert.equal(chunks[1][0], 32767 / 32768);
+  assert.equal(sources[1].at, 1.05);
+  cut.abort(); await assert.rejects(result, { name: 'AbortError' });
+  assert.ok(cancelled && sources.every(s => s.stopped));
+});
 
 test('barge-in cuts playback synchronously and never replays a stale reply', async () => {
   const sent = [];
