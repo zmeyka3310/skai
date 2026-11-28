@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChartNoAxesCombined, LayoutGrid, LogOut, Radio, RefreshCw, MessagesSquare } from 'lucide-vue-next'
+import { ChartNoAxesCombined, ClipboardList, LayoutGrid, LogOut, Radio, RefreshCw, MessagesSquare } from 'lucide-vue-next'
 
 type Insights = Awaited<ReturnType<typeof import('../server/utils/insights.mjs').getInsights>>
 const config = useRuntimeConfig()
@@ -30,6 +30,7 @@ const navigation = [
   { id: 'overview', label: 'Обзор', icon: LayoutGrid },
   { id: 'network', label: 'Сбои сети', icon: Radio },
   { id: 'demand', label: 'Спрос и визиты', icon: ChartNoAxesCombined },
+  { id: 'requests', label: 'Заявки и визиты', icon: ClipboardList },
   { id: 'conversations', label: 'Диалоги', icon: MessagesSquare },
 ]
 const sections = computed(() => navigation.find(item => item.id === view.value) ?? navigation[0]!)
@@ -74,7 +75,7 @@ async function refresh(force = false) {
 }
 
 function refreshFromUpdate() {
-  if (view.value === 'conversations') return
+  if (['conversations', 'requests'].includes(view.value)) return
   if (loading.value) refreshPending = true
   else void refresh()
 }
@@ -158,7 +159,7 @@ function expire() {
   conversationsEnabled.value = false; view.value = 'overview'; demoMode.value = false
 }
 
-watch([range, channel, view], () => { if (view.value !== 'conversations') { data.value = null; void refresh(true) } })
+watch([range, channel, view], () => { if (!['conversations', 'requests'].includes(view.value)) { data.value = null; void refresh(true) } })
 onMounted(async () => {
   try {
     const session = await $fetch<{ authenticated: boolean, conversations: boolean }>(`${base}api/session`, { timeout: 4500 })
@@ -196,13 +197,14 @@ onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
     <main class="content">
       <header class="page-title">
         <div class="title-row"><h1>{{ sections.label }}</h1><span v-if="demoMode" class="tag">Демо-данные</span></div>
-        <div v-if="view !== 'conversations'" class="filters">
+        <div v-if="!['conversations', 'requests'].includes(view)" class="filters">
           <select v-model="range" aria-label="Период"><option v-for="option in ranges" :key="option[0]" :value="option[0]">{{ option[1] }}</option></select>
           <select v-if="view === 'overview'" v-model="channel" aria-label="Канал"><option v-for="option in channels" :key="option[0]" :value="option[0]">{{ option[1] }}</option></select>
           <UiButton aria-label="Обновить" :disabled="loading" @click="refresh()"><RefreshCw :size="15" /></UiButton>
         </div>
       </header>
-      <template v-if="view === 'conversations'">
+      <RequestPanel v-if="view === 'requests'" @expired="expire" />
+      <template v-else-if="view === 'conversations'">
         <ConversationPanel v-if="conversationsEnabled" :revision="archiveRevision" @expired="expire" />
         <UiCard v-else class="panel muted">Архив недоступен. Обратитесь к администратору стенда.</UiCard>
       </template>

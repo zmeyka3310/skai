@@ -22,13 +22,22 @@ for await (const line of createInterface({ input: process.stdin })) {
         if (!response.ok) throw new Error('Address lookup did not succeed')
       }
     }
+    const client = { client_name: 'Тестовый клиент', phone: '+1 (202) 555-0100', apartment: '17' }
     if (text.endsWith('TEST_LEAD')) {
       const address = await (await fetch(`http://127.0.0.1:${process.env.PORT}/v1/facts/address?street=Невский+проспект&house=28`)).json()
-      await action('leads', { tariff_id: 'home-500', address_ref: address.address_ref })
+      if (!(await action('leads', { ...client, tariff_id: 'home-500', address_ref: address.address_ref })).ok) throw new Error('Lead rejected')
     }
     if (text.endsWith('TEST_VISIT')) {
       const address = await (await fetch(`http://127.0.0.1:${process.env.PORT}/v1/facts/address?street=Невский+проспект&house=28`)).json()
-      await action('visit/book', { window_id: 'w1', address_ref: address.address_ref })
+      const { windows } = await (await fetch(`http://127.0.0.1:${process.env.PORT}/v1/visit/windows`)).json()
+      const booked = await action('visit/book', { ...client, reason: 'Проверка линии', window_id: windows[0].id, address_ref: address.address_ref })
+      if (!booked.ok) throw new Error('Visit rejected')
+      if ((await booked.json()).status !== 'awaiting_confirmation') throw new Error('Unexpected booking')
+    }
+    if (/TEST_EDIT visit_[\w-]+$/.test(text)) {
+      const { windows } = await (await fetch(`http://127.0.0.1:${process.env.PORT}/v1/visit/windows`)).json()
+      const edited = await action('visit/edit', { visit_id: text.split(' ').at(-1), window_id: windows[1].id, apartment: '19' })
+      if (!edited.ok || (await edited.json()).status !== 'awaiting_confirmation') throw new Error('Edit rejected')
     }
     if (text.endsWith('TEST_INVALID')) {
       for (const [path, body] of [['leads', { tariff_id: 'home-500' }], ['visit/book', { window_id: 'w1' }]]) {

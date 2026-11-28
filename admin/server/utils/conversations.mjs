@@ -6,7 +6,7 @@ export const threadPattern = /^(chat|voice)-[0-9a-f]{64}$/
 const pageSize = 25
 const maxBytes = 1024 * 1024
 const allowedTools = new Set(['skai_lookup_address', 'skai_list_tariffs', 'skai_router', 'skai_create_lead',
-  'skai_create_incident', 'skai_visit_windows', 'skai_book_visit', 'skai_billing_links'])
+  'skai_create_incident', 'skai_visit_windows', 'skai_book_visit', 'skai_edit_visit', 'skai_billing_links'])
 
 export async function listConversations(dir, page) {
   let files
