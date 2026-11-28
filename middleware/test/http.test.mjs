@@ -76,6 +76,7 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
           cookie: req.headers.cookie, type: req.headers['content-type'],
         });
         res.setHeader('set-cookie', 'upstream=private');
+        if (sendStatus === 201) res.setHeader('x-skai-tools', 'skai_lookup_address,unregistered,skai_router');
         await gate;
         res.writeHead(sendStatus, { 'content-type': pb }).end(sendStatus === 204 ? undefined : replyBytes);
         return;
@@ -203,6 +204,7 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
   const reply = await pending;
   assert.equal(reply.status, 201);
   assert.equal(reply.headers.get('set-cookie'), null);
+  assert.equal(reply.headers.get('x-skai-tools'), null);
   assert.equal(reply.headers.get('content-type'), pb);
   assert.deepEqual(Buffer.from(await reply.arrayBuffer()), replyBytes);
 
@@ -245,7 +247,8 @@ test('middleware HTTP flow', { timeout: 15_000 }, async (t) => {
   assert.deepEqual(rows.map(({ user, reply }) => [user, reply]), [
     ['No lights', 'Check the cable'], ...Array.from({ length: 5 }, () => ['No lights', '']),
   ]);
-  assert.ok(rows.every(row => Object.keys(row).sort().join(',') === 'at,reply,truncated,user'));
+  assert.deepEqual(rows[0].tools, ['skai_lookup_address', 'skai_router']);
+  assert.ok(rows.slice(1).every(row => Object.keys(row).sort().join(',') === 'at,reply,truncated,user'));
 
   await stop();
   const logs = debugLines();

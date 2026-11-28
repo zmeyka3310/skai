@@ -61,6 +61,24 @@ test('dialogues use the latest observation, exclude handoffs and unknowns from r
   assert.equal(aggregate({ events }, { range: '24h', channel: 'voice', now }).outcomes.rate, null)
 })
 
+test('snapshots identify the next time-driven transition without a write', () => {
+  const options = { range: '24h', channel: 'all', now }
+  const outages = [{ address: building, from: at(1), until: at(2) }]
+  const signals = [{ address: building, observedAt: at(-1), windowHours: 4 }]
+  const snapshot = hours => aggregate({ outages, signals }, { ...options, now: Date.parse(at(hours)) })
+  assert.equal(snapshot(0).network.outages[0].status, 'scheduled')
+  assert.equal(snapshot(0).refreshAfterMs, 3600000)
+  assert.equal(snapshot(1).network.active, 1)
+  assert.equal(snapshot(1).refreshAfterMs, 3600000)
+  assert.equal(snapshot(2).network.outages[0].status, 'ended')
+  assert.equal(snapshot(2).refreshAfterMs, 3600000)
+  assert.equal(snapshot(3).network.signals[0].stale, true)
+  assert.equal(snapshot(26).refreshAfterMs, null)
+  const demoAlert = { at: at(-1), address: building }
+  assert.equal(aggregate({ demoAlert }, { ...options, demo: true }).refreshAfterMs, 3600000)
+  assert.equal(aggregate({ demoAlert }, { ...options, demo: true, now: Date.parse(at(1)) }).network.demoAlert, null)
+})
+
 test('projection is allowlisted; demo alert is isolated; missing and malformed files are reported', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'skai-insights-'))
   t.after(() => rm(dir, { recursive: true, force: true }))

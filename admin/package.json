@@ -16,5 +16,8 @@
     "reka-ui": "^2.6.0",
     "tailwind-merge": "^3.4.0",
     "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "ws": "^8.23.1"
   }
 }

@@ -122,7 +122,7 @@ async function serialTurn(key, run) {
   finally { if (pendingTurns.get(key) === task) pendingTurns.delete(key); }
 }
 
-async function trackDialogue(session, channel, text, category, run) {
+async function trackDialogue(session, channel, text, category, run, tools) {
   const now = Date.now();
   if (!session.dialogue || now - session.dialogue.last >= dialogueGap) {
     session.dialogue = { id: randomUUID(), outcome: "unknown", pendingReport: false, reported: false, last: now };
@@ -131,7 +131,7 @@ async function trackDialogue(session, channel, text, category, run) {
   dialogue.last = now;
   if (!dialogue.reported && (channel === "voice" || category === "TECH_SUPPORT") && looksLikeProblem(text)) dialogue.pendingReport = true;
   if (dialogue.pendingReport) dialogue.reportAddress = updateReportAddress(dialogue.reportAddress, text);
-  return analyticsTurn.run({ dialogue, channel }, async () => {
+  return analyticsTurn.run({ dialogue, channel, tools }, async () => {
     try {
       const turn = await run();
       if (turn.status !== 200) return turn;
@@ -169,7 +169,11 @@ async function askAgent({ key, mode, text, image, history }) {
   const call = { context };
   active.add(call);
   activeTools.set(sessionId, active);
-  try { return await runtime.ask(sessionId, prompt, image); }
+  try {
+    return await runtime.ask(sessionId, prompt, image, (name) => {
+      if (context?.tools && context.tools.length < 24 && skaiTools.has(name)) context.tools.push(name);
+    });
+  }
   finally {
     active.delete(call);
     if (!active.size) activeTools.delete(sessionId);
@@ -180,6 +184,8 @@ const toolContext = (request, key) => {
   const active = activeTools.get(key);
   return active?.size === 1 ? active.values().next().value.context : null;
 };
+const skaiTools = new Set(["skai_lookup_address", "skai_list_tariffs", "skai_router", "skai_create_lead",
+  "skai_create_incident", "skai_visit_windows", "skai_book_visit", "skai_billing_links"]);
 const failedReply = (turn) => Boolean(turn.error || !turn.text?.trim() || ["error", "timeout", "cancelled", "aborted", "length", "max_tokens"].includes(turn.finishReason));
 const lastTurns = new Map(); // uid -> what the last turn decided (for the live console)
 let lastInbound = null; // the last turn that arrived through the middleware path
@@ -622,6 +628,7 @@ const server = createServer(async (request, response) => {
       }
       const category = CATEGORY[dshMessage.category];
       const text = dshMessage.message.text.trim();
+      const tools = [];
       if (category === "VOICE") {
         let demoReply = "";
         let status;
@@ -630,7 +637,7 @@ const server = createServer(async (request, response) => {
           const voice = byUid(`voice:${dshMessage.uid}`);
           const { first, voiceTurn } = await serialTurn(`voice:${dshMessage.uid}`, async () => {
             const first = !voice.history.length || voice.closed;
-            const voiceTurn = await trackDialogue(voice, "voice", text, category, () => handleVoice({ uid: dshMessage.uid.toString(), text }));
+            const voiceTurn = await trackDialogue(voice, "voice", text, category, () => handleVoice({ uid: dshMessage.uid.toString(), text }), tools);
             return { first, voiceTurn };
           });
           status = voiceTurn.status;
@@ -638,10 +645,10 @@ const server = createServer(async (request, response) => {
             demoReply = first && voiceTurn.body.kind !== "greeting"
               ? `${VOICE_GREETING} ${voiceTurn.body.text}`
               : voiceTurn.body.text;
-            await writeStaffArchive({ channel: "voice", uid: dshMessage.uid, input: text, reply: demoReply });
+            await writeStaffArchive({ channel: "voice", uid: dshMessage.uid, input: text, reply: demoReply, tools });
           }
         } finally {
-          await writeDemoArchive({ channel: "voice", uid: dshMessage.uid, input: dshMessage.message.text, reply: demoReply });
+          await writeDemoArchive({ channel: "voice", uid: dshMessage.uid, input: dshMessage.message.text, reply: demoReply, tools });
         }
         if (status !== 200) return response.writeHead(status).end();
         return protobuf(response, 200, encodeIngressMessage({ text: demoReply, client: false }));
@@ -652,7 +659,9 @@ const server = createServer(async (request, response) => {
         text,
         image: dshMessage.message.media?.toString("base64"),
         media: dshMessage.message.media,
-      })));
+      }), tools)).finally(() => {
+        if (tools.length && demoArchiveDir) response.setHeader("X-Skai-Tools", tools.join(","));
+      });
       if (result.status !== 200) {
         response.writeHead(result.status).end();
         return;
@@ -663,7 +672,7 @@ const server = createServer(async (request, response) => {
         category: CATEGORY[dshMessage.category],
         ...(lastTurns.get(String(dshMessage.uid)) ?? {}),
       };
-      await writeStaffArchive({ channel: "chat", uid: dshMessage.uid, input: text, reply: result.body.text });
+      await writeStaffArchive({ channel: "chat", uid: dshMessage.uid, input: text, reply: result.body.text, tools });
       return protobuf(response, 200, encodeIngressMessage({ text: result.body.text, client: false }));
     }
     response.writeHead(404).end();

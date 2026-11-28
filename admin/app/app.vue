@@ -16,8 +16,14 @@ const conversationsEnabled = ref(false)
 const range = ref('24h')
 const channel = ref('all')
 const view = ref('overview')
-let timer: ReturnType<typeof setInterval> | undefined
 let activeRequest: AbortController | undefined
+let socket: WebSocket | undefined
+let reconnect: ReturnType<typeof setTimeout> | undefined
+let watchdog: ReturnType<typeof setTimeout> | undefined
+let timeRefresh: ReturnType<typeof setTimeout> | undefined
+let reconnectDelay = 1000
+let refreshPending = false
+let connectionGeneration = 0
 
 const navigation = [
   { id: 'overview', label: 'Обзор', icon: LayoutGrid },
@@ -47,13 +53,78 @@ async function refresh(force = false) {
   loading.value = true
   try {
     const next = await $fetch<Insights>(`${base}api/insights`, { query: { range: range.value, channel: view.value === 'overview' ? channel.value : 'all' }, signal: request.signal, timeout: 4500, retry: 0 })
-    if (activeRequest === request) { data.value = next; demoMode.value = next.demo; loadError.value = false }
+    if (activeRequest === request) {
+      data.value = next; demoMode.value = next.demo; loadError.value = false
+      clearTimeout(timeRefresh)
+      if (next.refreshAfterMs !== null) {
+        timeRefresh = setTimeout(refreshFromUpdate, Math.min(2_147_483_647, Math.max(250, next.refreshAfterMs)))
+      }
+    }
   } catch (error: any) {
     if (request.signal.aborted) return
     if (error?.statusCode === 401) expire()
     else loadError.value = true
   } finally {
-    if (activeRequest === request) loading.value = false
+    if (activeRequest === request) {
+      loading.value = false
+      if (refreshPending) { refreshPending = false; refreshFromUpdate() }
+    }
+  }
+}
+
+function refreshFromUpdate() {
+  if (view.value === 'conversations') return
+  if (loading.value) refreshPending = true
+  else void refresh()
+}
+
+function stopUpdates() {
+  connectionGeneration++
+  clearTimeout(reconnect)
+  clearTimeout(watchdog)
+  clearTimeout(timeRefresh)
+  const current = socket
+  socket = undefined
+  current?.close()
+  refreshPending = false
+  reconnectDelay = 1000
+}
+
+function connectUpdates() {
+  if (!authenticated.value || socket) return
+  const url = new URL(`${base}api/updates`, window.location.href)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  const current = new WebSocket(url)
+  let ready = false
+  socket = current
+  const keepAlive = () => {
+    clearTimeout(watchdog)
+    watchdog = setTimeout(() => current.close(), 50_000)
+  }
+  keepAlive()
+  current.onmessage = ({ data: signal }) => {
+    if (socket !== current) return
+    keepAlive()
+    if (signal === 'ready') { ready = true; reconnectDelay = 1000 }
+    if (signal === 'ready' || signal === 'insights-changed') refreshFromUpdate()
+  }
+  current.onclose = ({ code }) => {
+    if (socket !== current) return
+    socket = undefined
+    clearTimeout(watchdog)
+    if (code === 1008) return expire()
+    const delay = reconnectDelay
+    reconnectDelay = Math.min(30_000, delay * 2)
+    const generation = connectionGeneration
+    reconnect = setTimeout(async () => {
+      if (!ready) {
+        try {
+          const session = await $fetch<{ authenticated: boolean }>(`${base}api/session`, { timeout: 4500, retry: 0 })
+          if (generation === connectionGeneration && !session.authenticated) return expire()
+        } catch { /* Keep backoff when the server is unreachable. */ }
+      }
+      if (generation === connectionGeneration) connectUpdates()
+    }, delay)
   }
 }
 
@@ -65,6 +136,7 @@ async function login() {
     password.value = ''
     authenticated.value = true
     conversationsEnabled.value = result.conversations
+    connectUpdates()
     await refresh()
   } catch (error: any) {
     loginError.value = error?.statusCode === 429 ? 'Слишком много попыток. Повторите через минуту.' : error?.statusCode === 503 ? 'Вход не настроен. Обратитесь к администратору.' : 'Не удалось войти. Проверьте пароль.'
@@ -79,21 +151,22 @@ async function logout() {
 }
 
 function expire() {
+  stopUpdates()
   activeRequest?.abort(); loading.value = false; data.value = null; authenticated.value = false
   conversationsEnabled.value = false; view.value = 'overview'; demoMode.value = false
 }
 
 watch([range, channel, view], () => { if (view.value !== 'conversations') { data.value = null; void refresh(true) } })
 onMounted(async () => {
-  timer = setInterval(() => { void refresh() }, 5000)
   try {
     const session = await $fetch<{ authenticated: boolean, conversations: boolean }>(`${base}api/session`, { timeout: 4500 })
     authenticated.value = session.authenticated; conversationsEnabled.value = session.conversations
   }
   catch { authenticated.value = false }
+  if (authenticated.value) connectUpdates()
   await refresh()
 })
-onUnmounted(() => { clearInterval(timer); activeRequest?.abort() })
+onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
 </script>
 
 <template>

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import WebSocket from 'ws'
 import { encodeDshMessage } from '../../dsh-server/src/wire.js'
 
 const project = fileURLToPath(new URL('../', import.meta.url))
@@ -44,6 +46,7 @@ try {
   const conversations = join(temp, 'conversations')
   const token = 'test-transport-token'
   await mkdir(conversations)
+  await mkdir(analytics)
   const bin = join(temp, 'fake-dsh')
   await writeFile(bin, `#!/bin/sh\nexec '${process.execPath}' '${join(project, 'test/fake-dsh.mjs')}'\n`, { mode: 0o700 })
   run('../dsh-server/src/server.js', { PORT: String(dshPort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
@@ -69,6 +72,33 @@ try {
   const cookie = entered.headers.get('set-cookie')
   assert.match(cookie, /Path=\/admin;.*HttpOnly;.*SameSite=Strict/i)
   const headers = { cookie: cookie.split(';')[0] }
+  const updates = `${api.replace('http:', 'ws:')}/updates`
+  async function deniedUpgrade(headers, status, endpoint = updates) {
+    const result = await new Promise((resolve, reject) => {
+      const rejected = new WebSocket(endpoint, { headers, handshakeTimeout: 2000 })
+      rejected.on('unexpected-response', (_, response) => { response.resume(); resolve(response.statusCode) })
+      rejected.on('open', () => { rejected.close(); resolve(101) })
+      rejected.on('error', reject)
+    })
+    assert.equal(result, status)
+  }
+  const socket = new WebSocket(updates, { headers: { ...headers, origin } })
+  {
+    const messages = []
+    socket.on('message', message => messages.push(message.toString()))
+    socket.on('error', error => messages.push(error.message))
+    try {
+      for (let i = 0; i < 100 && !messages.length; i++) await delay(20)
+      assert.deepEqual(messages, ['ready'])
+      await writeFile(join(analytics, 'events.tmp'), '')
+      await rename(join(analytics, 'events.tmp'), join(analytics, 'events.jsonl'))
+      for (let i = 0; i < 100 && messages.length < 2; i++) await delay(20)
+      assert.deepEqual(messages, ['ready', 'insights-changed'])
+      await deniedUpgrade({ origin }, 401)
+      await deniedUpgrade({ ...headers, origin: 'http://other.example' }, 403)
+      await deniedUpgrade({ ...headers, origin }, 404, `${updates}/unknown`)
+    } finally { socket.close() }
+  }
   const insights = async () => (await fetch(`${api}/insights`, { headers })).json()
   assert.equal((await insights()).network.demoAlert, null)
   let pageView
@@ -76,6 +106,15 @@ try {
     const { chromium } = await import(process.env.SKAI_PLAYWRIGHT_MODULE)
     browser = await chromium.launch({ executablePath: process.env.SKAI_CHROME })
     pageView = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+    await pageView.addInitScript(() => {
+      const NativeWebSocket = window.WebSocket
+      window.WebSocket = class extends NativeWebSocket {
+        constructor(...args) {
+          super(...args)
+          if (this.url.endsWith('/api/updates')) window.testCloseUpdates = () => this.close(4000, 'Test reconnect')
+        }
+      }
+    })
     await pageView.goto(`${origin}/admin/`)
     await pageView.getByLabel('Пароль', { exact: true }).fill(password)
     await pageView.getByRole('button', { name: 'Войти' }).click()
@@ -120,6 +159,9 @@ try {
   assert.deepEqual((await (await ops(dsh, 'signals')).json()).signals, [])
   if (pageView) {
     await pageView.getByRole('alert').filter({ hasText: 'Невский проспект, 28' }).waitFor({ timeout: 7500 })
+    const refreshed = pageView.waitForResponse(response => response.url().startsWith(`${api}/insights?`) && response.ok(), { timeout: 5000 })
+    await pageView.evaluate(() => window.testCloseUpdates())
+    await refreshed
     if (process.env.SKAI_SCREENSHOT) await pageView.screenshot({ path: process.env.SKAI_SCREENSHOT, fullPage: true })
     await pageView.setViewportSize({ width: 390, height: 844 })
     await pageView.getByRole('button', { name: 'Сбои сети' }).click()
@@ -128,7 +170,18 @@ try {
     await pageView.getByRole('button', { name: 'Диалоги', exact: true }).click()
     await pageView.getByRole('button', { name: /^Чат · / }).click()
     await pageView.getByText('Привет!', { exact: true }).waitFor()
-    console.log('Browser passed: login, charts, automatic alert, mobile navigation, and transcript rendering.')
+    await pageView.getByRole('button', { name: 'Выйти' }).click()
+    await pageView.getByLabel('Пароль', { exact: true }).waitFor()
+    await pageView.getByLabel('Пароль', { exact: true }).fill(password)
+    await pageView.getByRole('button', { name: 'Войти' }).click()
+    await pageView.getByText('Доля успешных диалогов').waitFor()
+    const browserCookie = (await pageView.context().cookies(`${origin}/admin/`)).find(cookie => cookie.name === 'skai_admin_session')
+    assert.ok(browserCookie)
+    // Simulate logout in another tab while this tab's socket is disconnected.
+    await pageView.evaluate(() => window.testCloseUpdates())
+    assert.equal((await fetch(`${api}/logout`, { method: 'POST', headers: { origin, cookie: `${browserCookie.name}=${browserCookie.value}` } })).status, 200)
+    await pageView.getByLabel('Пароль', { exact: true }).waitFor({ timeout: 6000 })
+    console.log('Browser passed: live alert, reconnect refresh, mobile transcript navigation, logout, and rejected reconnect.')
   }
   const liveDshPort = await port()
   const liveDir = join(temp, 'live-analytics')
@@ -165,7 +218,17 @@ try {
     const responses = await Promise.all([fault, 'Повторите проверку'].map(text => transport('TECH_SUPPORT', uid, text, token, liveDsh)))
     assert.deepEqual(responses.map(response => response.status).sort(), [200, 500])
   }
-  assert.equal((await fetch(`${api}/logout`, { method: 'POST', headers: { ...headers, origin } })).status, 200)
+  const revoked = new WebSocket(updates, { headers: { ...headers, origin }, handshakeTimeout: 2000 })
+  try {
+    const [message] = await once(revoked, 'message', { signal: AbortSignal.timeout(2000) })
+    assert.equal(message.toString(), 'ready')
+    assert.equal((await fetch(`${api}/logout`, { method: 'POST', headers: { ...headers, origin } })).status, 200)
+    const closed = once(revoked, 'close', { signal: AbortSignal.timeout(2000) })
+    await writeFile(join(analytics, 'events.jsonl'), '')
+    const [code] = await closed
+    assert.equal(code, 1008)
+  } finally { revoked.close() }
+  await deniedUpgrade({ ...headers, origin }, 401)
   assert.equal((await fetch(`${api}/insights`, { headers })).status, 401)
   assert.equal((await fetch(detail, { headers })).status, 401)
   const disabledPort = await port()
@@ -257,12 +320,15 @@ try {
   run('../dsh-server/src/server.js', { ...demoConfig, PORT: String(dualPort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
     SKAI_CONVERSATIONS_DIR: conversations, SKAI_VAR_DIR: join(temp, 'dual-private'), DSH_API_TOKEN: token, SKAI_ARCHIVE_CONVERSATIONS: '1' })
   await wait(`${dualDsh}/v1/ops/outages`)
-  assert.equal((await transport('VOICE', 805n, 'Здравствуйте!', token, dualDsh)).status, 200)
+  assert.equal((await transport('VOICE', 805n, 'TEST_TOOLS', token, dualDsh)).status, 200)
   const newStaffFiles = (await readdir(conversations)).filter(entry => !archivedBefore.includes(entry))
   assert.equal(newStaffFiles.length, 1)
   assert.deepEqual((await readdir(demoDir)).filter(entry => !demoFiles.includes(entry)), newStaffFiles)
   const dualDemoThreads = (await (await fetch(`${demoApi}/conversations`, { headers: demoHeaders })).json()).threads
   assert.deepEqual(dualDemoThreads.map(thread => `${thread.id}.jsonl`).sort(), [...demoFiles, ...newStaffFiles].sort())
+  const toolsDetail = await (await fetch(`${demoApi}/conversations/${newStaffFiles[0].slice(0, -6)}`, { headers: demoHeaders })).json()
+  assert.deepEqual(toolsDetail.turns[0].tools, ['skai_lookup_address', 'skai_router', 'skai_router'])
+  assert.doesNotMatch(JSON.stringify(toolsDetail), /NOT_FOR_ARCHIVE|unregistered/)
   for (const [capture, view, expected] of [['1', '0', false], ['0', '1', true]]) {
     const overrideOrigin = `http://127.0.0.1:${await port()}`
     run('.output/server/index.mjs', { ...demoConfig, SKAI_DEMO_CHAT_ARCHIVE: capture, SKAI_VIEW_DEMO_CONVERSATIONS: view,
@@ -280,7 +346,8 @@ try {
     await pageView.getByRole('button', { name: 'Войти' }).click()
     await pageView.getByRole('button', { name: 'Диалоги', exact: true }).click()
     await pageView.getByRole('button', { name: / · / }).first().click()
-    await pageView.getByText('Здравствуйте!', { exact: true }).waitFor()
+    await pageView.getByText('TEST_TOOLS', { exact: true }).waitFor()
+    assert.equal(await pageView.getByRole('list', { name: 'Вызовы инструментов' }).getByRole('listitem').count(), 3)
   }
   console.log('Admin smoke passed: login, isolated demo and staff transcripts, dialogue outcomes, network signals, and logout.')
 } catch (error) {
