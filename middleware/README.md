@@ -14,6 +14,10 @@ Bun loads `.env` automatically from the working directory; no dotenv package or 
 
 `npm run dev` starts Nitro's development server. `npm run typecheck` checks the TypeScript types; `npm test` builds the server and tests the Bun runtime and automatic `.env` loading against local mock Dsh and OpenRouter servers. No external services or API keys are needed after installing dependencies. Production uses Nitro's Node-compatible adapter on Bun to preserve streaming request reads and enforce the Protobuf body limit without buffering the full request first.
 
+## Debug logs
+
+Debug logs go to stdout as JSON lines and are **on by default**, including in production. Each middleware request has a generated `requestId` shared by its session, classifier, Dsh and HTTP status events. Logs include classifier outcomes and upstream timings, but omit chat text, media, tokens, user IDs, URLs and raw upstream errors. Set `MIDDLEWARE_DEBUG=false` in the environment to turn off middleware debug logs without silencing Nitro's own logs.
+
 ## Production container
 
 Build from the **repository root** so the build can generate codecs from [entities.proto](../entities.proto):

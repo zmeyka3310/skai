@@ -1,5 +1,6 @@
 import { createError, send, sendNoContent, setResponseHeader, setResponseStatus, type H3Event } from 'h3';
 import { ofetch } from 'ofetch';
+import { elapsedMs, type Debug } from './debug';
 import type { Category } from './decision';
 import type { IngressMessage } from './messages';
 import { dshHistory, dshMessage, isProtobuf, protobufContentType } from './proto';
@@ -10,11 +11,15 @@ interface SendMessage {
   uid: string;
 }
 
-async function requestDsh(path: 'history' | 'sendMessage', uid: string, body?: SendMessage) {
+async function requestDsh(path: 'history' | 'sendMessage', uid: string, debug: Debug, body?: SendMessage) {
   const base = process.env.DSH_BASE_URL;
-  if (!base) throw createError({ statusCode: 503, statusMessage: 'Dsh is not configured' });
+  if (!base) {
+    debug('dsh.error', { operation: path, reason: 'missing_base_url' });
+    throw createError({ statusCode: 503, statusMessage: 'Dsh is not configured' });
+  }
   const timeout = body ? Number(process.env.DSH_SEND_TIMEOUT_MS ?? 120_000) : 10_000;
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 600_000) {
+    debug('dsh.error', { operation: path, reason: 'invalid_timeout' });
     throw createError({ statusCode: 503, statusMessage: 'Invalid Dsh timeout configuration' });
   }
   let url: URL;
@@ -24,6 +29,7 @@ async function requestDsh(path: 'history' | 'sendMessage', uid: string, body?: S
       throw new Error('Invalid base URL');
     }
   } catch {
+    debug('dsh.error', { operation: path, reason: 'invalid_base_url' });
     throw createError({ statusCode: 503, statusMessage: 'Invalid Dsh base URL' });
   }
 
@@ -32,8 +38,10 @@ async function requestDsh(path: 'history' | 'sendMessage', uid: string, body?: S
   const headers: Record<string, string> = { accept: protobufContentType };
   if (body) headers['content-type'] = protobufContentType;
   if (serviceToken) headers.authorization = `Bearer ${serviceToken}`;
+  const started = performance.now();
+  debug('dsh.start', { operation: path, timeoutMs: timeout });
   try {
-    return await ofetch.raw<ArrayBuffer, 'arrayBuffer'>(url.toString(), {
+    const response = await ofetch.raw<ArrayBuffer, 'arrayBuffer'>(url.toString(), {
       method: body ? 'POST' : 'GET',
       query: body ? undefined : { uid },
       body: body ? Buffer.from(dshMessage.encode(dshMessage.fromObject(body)).finish()) : undefined,
@@ -44,7 +52,10 @@ async function requestDsh(path: 'history' | 'sendMessage', uid: string, body?: S
       responseType: 'arrayBuffer',
       signal,
     });
+    debug('dsh.finish', { operation: path, status: response.status, durationMs: elapsedMs(started) });
+    return response;
   } catch {
+    debug('dsh.error', { operation: path, timedOut: signal.aborted, durationMs: elapsedMs(started) });
     throw createError({
       statusCode: signal.aborted ? 504 : 502,
       statusMessage: signal.aborted ? 'Dsh timed out' : 'Dsh request failed',
@@ -52,8 +63,8 @@ async function requestDsh(path: 'history' | 'sendMessage', uid: string, body?: S
   }
 }
 
-export const getHistory = (uid: string) => requestDsh('history', uid);
-export const sendMessage = (body: SendMessage) => requestDsh('sendMessage', body.uid, body);
+export const getHistory = (uid: string, debug: Debug) => requestDsh('history', uid, debug);
+export const sendMessage = (body: SendMessage, debug: Debug) => requestDsh('sendMessage', body.uid, debug, body);
 
 function protobufBody(response: Awaited<ReturnType<typeof requestDsh>>): Buffer {
   if (!isProtobuf(response.headers.get('content-type'))) {
