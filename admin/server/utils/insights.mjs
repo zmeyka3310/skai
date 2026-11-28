@@ -18,7 +18,7 @@ const timestamp = value => typeof value === 'string' && Number.isFinite(Date.par
 const iso = value => new Date(value).toISOString()
 const array = v => Array.isArray(v) ? v : []
 
-// A five-second poll must have bounded I/O, even on a long-lived volume.
+// Snapshot reads have bounded I/O, even on a long-lived volume.
 async function source(dir, file, limit, jsonl = false) {
   if (!dir) return { rows: null, state: 'missing' }
   let fd
@@ -102,6 +102,8 @@ export function aggregate(data, { range, channel, now, demo = false, sources = {
   const duration = hours * hour
   const step = duration / bins
   const start = now - duration
+  let nextChange = Infinity
+  const changesAt = at => { if (at > now && at < nextChange) nextChange = at }
   const network = []
   const current = []
   const previous = []
@@ -109,7 +111,13 @@ export function aggregate(data, { range, channel, now, demo = false, sources = {
   for (const row of array(data.events)) {
     if (!row || !types.includes(row.type)) continue
     const at = timestamp(row.at)
-    if (at === null || at < start - duration || at > now) continue
+    if (at === null || at < start - duration) continue
+    if (!demo && (row.type === 'notification' || channel === 'all' || row.channel === channel)) {
+      changesAt(at)
+      changesAt(at + duration + 1)
+      changesAt(at + 2 * duration + 1)
+    }
+    if (at > now) continue
     if (row.type === 'notification' && at >= start) network.push(row)
     if (channel !== 'all' && row.channel !== channel) continue
     if (at < start) { previous.push(row); continue }
@@ -129,10 +137,17 @@ export function aggregate(data, { range, channel, now, demo = false, sources = {
     const key = address(row?.address)
     const from = timestamp(row?.from), until = timestamp(row?.until)
     if (!key || from === null || until === null || until <= from || until <= start) return []
+    changesAt(from)
+    changesAt(until)
+    changesAt(until + duration)
     return [{ address: key, from: iso(from), until: iso(until), etaKnown: row.etaKnown === true,
       status: now < from ? 'scheduled' : now < until ? 'active' : 'ended' }]
   })
   const latestDemo = timestamp(data.demoAlert?.at)
+  if (demo && latestDemo !== null && address(data.demoAlert.address)) {
+    changesAt(latestDemo)
+    changesAt(latestDemo + 2 * hour)
+  }
   const demoAlert = demo && latestDemo !== null && now - latestDemo < 2 * hour && now >= latestDemo && address(data.demoAlert.address)
     ? { at: iso(latestDemo), address: address(data.demoAlert.address), count: number(data.demoAlert.count), threshold: number(data.demoAlert.threshold) }
     : null
@@ -140,8 +155,10 @@ export function aggregate(data, { range, channel, now, demo = false, sources = {
     const key = address(row?.address)
     const observed = timestamp(row?.observedAt)
     if (!key || observed === null) return []
+    const staleAt = observed + (number(row.windowHours) ?? 0) * hour
+    if (!demo) changesAt(staleAt)
     return [{ address: key, observedAt: iso(observed), count: number(row.count), threshold: number(row.threshold),
-      flagged: timestamp(row.flaggedAt) !== null, stale: now - observed >= (number(row.windowHours) ?? 0) * hour }]
+      flagged: timestamp(row.flaggedAt) !== null, stale: now >= staleAt }]
   }).sort((a, b) => Number(a.stale) - Number(b.stale) || (b.count ?? 0) - (a.count ?? 0)).slice(0, 16)
   if (demoAlert) {
     const index = signals.findIndex(row => row.address === demoAlert.address)
@@ -150,7 +167,7 @@ export function aggregate(data, { range, channel, now, demo = false, sources = {
   }
 
   return {
-    demo, generatedAt: iso(now), sources, channel, range,
+    demo, generatedAt: iso(now), refreshAfterMs: Number.isFinite(nextChange) ? nextChange - now : null, sources, channel, range,
     outcomes, dialogueActivity,
     counts: aggregateRows(current), previous: aggregateRows(previous), activity: slots,
     topics: ranked(turns, row => pick(row.category, categories)), intents: ranked(turns, row => pick(row.intent, intents)),

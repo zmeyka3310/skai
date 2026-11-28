@@ -1,8 +1,18 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-vue-next'
+import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, ClipboardPlus, CreditCard, MapPin, RefreshCw, Router, Tags, TriangleAlert } from 'lucide-vue-next'
 
 type Thread = { id: string, channel: 'chat' | 'voice', updatedAt: string }
-type Turn = { at: string, user: string, reply: string, truncated: boolean }
+const toolViews = {
+  skai_lookup_address: { label: 'Проверка адреса', icon: MapPin },
+  skai_list_tariffs: { label: 'Подбор тарифов', icon: Tags },
+  skai_router: { label: 'Проверка роутера', icon: Router },
+  skai_create_lead: { label: 'Заявка на подключение', icon: ClipboardPlus },
+  skai_create_incident: { label: 'Регистрация инцидента', icon: TriangleAlert },
+  skai_visit_windows: { label: 'Поиск времени визита', icon: CalendarDays },
+  skai_book_visit: { label: 'Бронирование визита', icon: CalendarCheck },
+  skai_billing_links: { label: 'Информация об оплате', icon: CreditCard },
+}
+type Turn = { at: string, user: string, reply: string, truncated: boolean, tools?: (keyof typeof toolViews)[] }
 const base = `${useRuntimeConfig().app.baseURL}api/conversations`
 const emit = defineEmits<{ expired: [] }>()
 const list = shallowRef<{ threads: Thread[], page: number, hasNext: boolean }>()
@@ -76,6 +86,11 @@ onUnmounted(() => { listRequest?.abort(); detailRequest?.abort() })
       <article v-for="(turn, i) in chronological" :key="`${turn.at}-${i}`" class="transcript-turn">
         <time class="mono" :datetime="turn.at">{{ date(turn.at) }} МСК</time>
         <div v-if="turn.user" class="transcript-message"><span class="eyebrow">КЛИЕНТ</span><p>{{ turn.user }}</p></div>
+        <ul v-if="turn.tools?.length" aria-label="Вызовы инструментов" class="my-2 flex list-none flex-wrap gap-2 p-0">
+          <li v-for="(tool, index) in turn.tools" :key="index" class="tag inline-flex items-center gap-1.5" :title="tool">
+            <component :is="toolViews[tool].icon" :size="14" aria-hidden="true" />{{ toolViews[tool].label }}
+          </li>
+        </ul>
         <div v-if="turn.reply" class="transcript-message reply"><span class="eyebrow">СКАЙ</span><p>{{ turn.reply }}</p></div>
         <small v-if="turn.truncated">Длинное сообщение сокращено при записи.</small>
       </article>

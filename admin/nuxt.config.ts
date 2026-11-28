@@ -9,5 +9,6 @@ export default defineNuxtConfig({
   },
   css: ['~/assets/dashboard.css'],
   vite: { plugins: [tailwindcss()] },
+  nitro: { experimental: { websocket: true } },
   routeRules: { '/**': { headers: { 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store' } } },
 })

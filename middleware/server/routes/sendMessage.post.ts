@@ -19,7 +19,7 @@ export default debugRoute('POST /sendMessage', async (event, debug) => {
     response = await forward(uid, message, debug);
     if (process.env.SKAI_DEMO_CHAT_ARCHIVE === '1') reply = replyText(response);
   } finally {
-    await archiveChat(uid, message.text, reply, at);
+    await archiveChat(uid, message.text, reply, at, response?.headers.get('x-skai-tools'));
   }
   return relay(event, response);
 });

@@ -8,6 +8,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     const text = request.params.contentBlocks.map(block => block.text ?? '').join('\n')
     if (text.endsWith('TEST_HANG')) { send({ id: request.id, result: {} }); continue }
     if (text.endsWith('TEST_EXIT')) process.exit(1)
+    if (text.endsWith('TEST_TOOLS')) {
+      for (const name of ['skai_lookup_address', 'unregistered', 'skai_router', 'skai_router']) {
+        send({ method: 'session.event', params: { sessionId, event: { type: 'tool/call', data: { name, arguments: 'NOT_FOR_ARCHIVE' } } } })
+      }
+    }
     const apartments = [...text.matchAll(/квартира (\d+)/g)]
     if (text.includes('Невском') && apartments.length) {
       const flat = apartments.at(-1)[1]

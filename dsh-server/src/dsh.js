@@ -114,6 +114,10 @@ export class DshRuntime {
 
   #onSessionEvent({ sessionId, event }) {
     const key = String(sessionId);
+    if (event?.type === "tool/call") {
+      this.waiters.get(key)?.onTool?.(event.data?.name);
+      return;
+    }
     if (event?.type === "turn/start") {
       this.turnTexts.set(key, []);
       return;
@@ -166,7 +170,7 @@ export class DshRuntime {
   }
 
   /** One turn: a trusted mode directive followed by the user's message. */
-  async ask(sessionId, text, imageBase64) {
+  async ask(sessionId, text, imageBase64, onTool) {
     await this.start();
     const child = this.child;
     const contentBlocks = [];
@@ -174,7 +178,7 @@ export class DshRuntime {
     contentBlocks.push({ type: "text", text });
     const key = String(sessionId);
     let waiter;
-    const completed = new Promise((resolve, reject) => { waiter = { resolve, reject }; this.waiters.set(key, waiter); });
+    const completed = new Promise((resolve, reject) => { waiter = { resolve, reject, onTool }; this.waiters.set(key, waiter); });
     const timer = setTimeout(() => {
       const error = new Error("dsh turn timed out");
       this.#reset(child, error);
