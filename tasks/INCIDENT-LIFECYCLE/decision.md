@@ -1,0 +1,3 @@
+# Staff incident lifecycle
+
+Supersedes the staff ETA/replacement workflow in INCIDENT-DESK. The authoritative outage snapshot stores each panel incident with a stable ID, `from`, `until: null`, `eta_known: false`, and linked report IDs. Completing it fills `until` with the actual finish timestamp. Agent facts expose no report linkage. Use one atomic snapshot write for promotion and its association, keeping the underlying SQLite report unchanged. A second report can attach to the same active outage. Older scheduled/ended ops windows retain their time semantics; active legacy windows can be finished early. All actions use the existing authenticated, same-origin admin route and private DSH socket.
