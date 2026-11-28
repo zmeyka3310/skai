@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import protobuf from 'protobufjs';
-import { abortOnClose, fail, HttpError, json, mime, readRequest, readResponse, requireMime, streamMp3 } from '../http.mjs';
+import { abortOnClose, fail, HttpError, json, mime, readRequest, readResponse, requireMime, streamPcm } from '../http.mjs';
 import { isWav, maxWav } from '../wav.mjs';
 
 const pb = 'application/x-protobuf';
@@ -194,7 +194,7 @@ export function demoServer({ origin, middlewareUrl, voiceUrl, fetcher = fetch, n
         const audio = await request(`${voice}/speak`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
         }, [signal], 50_000);
-        await streamMp3(audio, res, signal);
+        await streamPcm(audio, res, signal);
       } finally {
         call.speech = undefined;
       }

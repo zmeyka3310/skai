@@ -1,4 +1,4 @@
-import { playMp3 } from './audio.mjs';
+import { playPcm } from './audio.mjs';
 import { turns } from './turns.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -125,7 +125,7 @@ async function start() {
       play: async (replyId, signal, onPlaying) => {
         const response = await api('/api/speech', signal, { 'X-Reply-Id': replyId });
         if (!response.ok) throw httpError(response.status);
-        await playMp3($('speech'), response, signal, onPlaying);
+        await playPcm(call.ctx, response, signal, onPlaying);
       },
     });
     capture.port.onmessage = ({ data }) => {
