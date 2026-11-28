@@ -12,7 +12,7 @@ const labels = {
 };
 let current;
 const scene = visual($('field'));
-const cloud = mascot($('mascot'), scene.mascot);
+const cloud = mascot($('mascot'));
 const hints = {
   idle: $('hint').textContent, connecting: 'Разрешите доступ к микрофону, чтобы начать.',
   listening: 'Задайте вопрос о домашнем интернете.', recording: 'Сделайте паузу, когда закончите.',

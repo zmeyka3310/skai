@@ -14,7 +14,6 @@ uniform vec2 uVoice;  // caller, agent
 uniform vec2 uTravel;
 uniform vec4 uScene; // connecting, listening, recording, thinking
 uniform vec2 uReply; // synthesizing, speaking
-uniform float uMascot;
 uniform sampler2D uSound; // R: log spectrum, G: scope, B: decaying spectral peaks
 
 mat2 rotate(float a) { float s = sin(a), c = cos(a); return mat2(c,s,-s,c); }
@@ -121,7 +120,7 @@ void main() {
   radius += .13*record*lift+.14*speak*twist;
   float d = length(p)/radius;
   float edge = 1.-smoothstep(1.-px/radius,1.+px/radius,d);
-  if (uMascot < .5 && edge > 0.) {
+  if (edge > 0.) {
     vec3 n = vec3(p/radius, sqrt(max(0.,1.-d*d)));
     vec3 s = n;
     s.xz = rotate(.42*sin(t*.46)+.23*sin(uTravel.x))*s.xz;
@@ -195,7 +194,7 @@ function program(gl, strip) {
   for (const key of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,key,gl.LINEAR);
   for (const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,bins,1,0,gl.RGBA,gl.UNSIGNED_BYTE,strip);
-  const names = ['uRes', 'uTime', 'uVoice', 'uTravel', 'uScene', 'uReply', 'uMascot'];
+  const names = ['uRes', 'uTime', 'uVoice', 'uTravel', 'uScene', 'uReply'];
   return Object.fromEntries(names.map((name) => [name, gl.getUniformLocation(prog, name)]));
 }
 
@@ -216,7 +215,6 @@ function follow(value, target, dt, attack, release) {
 export function visual(canvas) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let state = 'idle';
-  let hasMascot = false;
   let mic, out, gl, uniforms, raf;
   let user = 0, agent = 0, phase = 3, last = 0;
   let callerTravel = 0, agentTravel = 1;
@@ -290,7 +288,6 @@ export function visual(canvas) {
     gl.uniform2f(uniforms.uTravel, callerTravel, agentTravel);
     gl.uniform4f(uniforms.uScene,weights[0],weights[1],weights[2],weights[3]);
     gl.uniform2f(uniforms.uReply,weights[4],weights[5]);
-    gl.uniform1f(uniforms.uMascot, Number(hasMascot));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -323,7 +320,6 @@ export function visual(canvas) {
   }
   return {
     state(next) { state = next === 'buffering' ? 'synthesizing' : next; },
-    mascot(visible) { hasMascot = visible; },
     attach(context, source, audio) {
       try {
         mic = channel(context);

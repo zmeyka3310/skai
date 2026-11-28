@@ -4,7 +4,7 @@ const poses = {
   think: 'mascot-think.json',
 };
 
-export function mascot(root, onVisible, {
+export function mascot(root, {
   player = globalThis.lottie,
   reduced = matchMedia('(prefers-reduced-motion: reduce)'),
   page = document,
@@ -28,7 +28,6 @@ export function mascot(root, onVisible, {
     if (root.hidden === visible) {
       root.hidden = !visible;
       root.parentElement.classList.toggle('has-mascot', visible);
-      onVisible(visible);
     }
     if (!active) return;
     if (reduced.matches || wanted === 'quiet') active.animation.goToAndStop(0, true);

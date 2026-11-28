@@ -17,9 +17,10 @@ function fixture() {
     clips.set(container.name, clip);
     return clip;
   } };
+  const visibility = [];
   const root = {
     hidden: true,
-    parentElement: { classList: { toggle() {} } },
+    parentElement: { classList: { toggle(name, visible) { assert.equal(name, 'has-mascot'); visibility.push(visible); } } },
     querySelector(selector) {
       const [, name] = selector.match(/"(\w+)"/);
       const pose = { name, hidden: true };
@@ -29,8 +30,7 @@ function fixture() {
   };
   const reduced = Object.assign(new EventTarget(), { matches: false });
   const page = Object.assign(new EventTarget(), { hidden: false });
-  const visibility = [];
-  const actor = mascot(root, visible => visibility.push(visible), { player, reduced, page });
+  const actor = mascot(root, { player, reduced, page });
   const signal = (name, event = 'DOMLoaded') => clips.get(name).dispatchEvent(new Event(event));
   const shown = () => [...poses.values()].find(pose => !pose.hidden)?.name;
   return { root, reduced, page, actor, clips, visibility, signal, shown };
