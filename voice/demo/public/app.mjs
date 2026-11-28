@@ -1,5 +1,6 @@
 import { playPcm } from './audio.mjs';
 import { turns } from './turns.mjs';
+import { visual } from './visual.mjs';
 
 const $ = (id) => document.getElementById(id);
 const labels = {
@@ -7,11 +8,25 @@ const labels = {
   recording: 'Говорите', thinking: 'Скай думает…', synthesizing: 'Готовим ответ…', speaking: 'Скай говорит',
 };
 let current;
+const scene = visual($('field'));
+const hints = {
+  idle: $('hint').textContent, connecting: 'Разрешите доступ к микрофону, чтобы начать.',
+  listening: 'Задайте вопрос о домашнем интернете.', recording: 'Сделайте паузу, когда закончите.',
+  thinking: 'Можно дополнить вопрос, пока Скай думает.', synthesizing: 'Скоро прозвучит ответ.',
+  speaking: 'Чтобы перебить Ская, просто начните говорить.',
+};
+
+function muteLabel(muted) {
+  $('mute').title = muted ? 'Включить микрофон' : 'Выключить микрофон';
+  $('mute').setAttribute('aria-label', 'Выключить микрофон');
+}
 
 function show(call, state) {
   if (call && current !== call) return;
   if (call) call.state = state;
   $('card').dataset.state = state;
+  scene.state(state);
+  $('hint').textContent = state === 'listening' && call?.muted ? 'Включите микрофон, чтобы продолжить.' : hints[state];
   $('status').textContent = state === 'listening' && call?.muted ? 'Микрофон выключен' : labels[state];
   $('start').hidden = state !== 'idle';
   $('controls').hidden = state === 'idle';
@@ -43,13 +58,16 @@ function hangup() {
   if (!call) return;
   current = undefined;
   clearTimeout(call.expiryTimer);
+  clearInterval(call.clockTimer);
+  $('clock').hidden = true;
+  scene.detach();
   call.turns?.close();
   call.controller.abort();
   call.stream?.getTracks().forEach((track) => track.stop());
   if (call.ctx) void call.ctx.close().catch(() => {});
   goodbye(call.id);
   $('mute').setAttribute('aria-pressed', 'false');
-  $('mute').textContent = 'Выключить микрофон';
+  muteLabel(false);
   show(undefined, 'idle');
 }
 
@@ -100,12 +118,24 @@ async function start() {
     const capture = call.capture = new AudioWorkletNode(call.ctx, 'skai-capture', { outputChannelCount: [1] });
     const muteOutput = call.ctx.createGain();
     muteOutput.gain.value = 0;
-    call.ctx.createMediaStreamSource(stream).connect(capture).connect(muteOutput).connect(call.ctx.destination);
+    const source = call.ctx.createMediaStreamSource(stream);
+    source.connect(capture).connect(muteOutput).connect(call.ctx.destination);
+    call.playback = call.ctx.createGain();
+    call.playback.connect(call.ctx.destination);
+    scene.attach(call.ctx, source, call.playback);
     const opened = await fetch('/api/call', { method: 'POST', signal: call.controller.signal });
     if (!opened.ok) throw httpError(opened.status);
     const { callId, expiresAt } = await opened.json();
     if (current !== call) return goodbye(callId);
     call.id = callId;
+    const since = performance.now();
+    const clock = $('clock');
+    clock.textContent = '00:00';
+    clock.hidden = false;
+    call.clockTimer = setInterval(() => {
+      const seconds = Math.floor((performance.now() - since) / 1000);
+      clock.textContent = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
+    }, 1000);
     call.expiryTimer = setTimeout(() => {
       if (current !== call) return;
       hangup();
@@ -125,7 +155,7 @@ async function start() {
       play: async (replyId, signal, onPlaying) => {
         const response = await api('/api/speech', signal, { 'X-Reply-Id': replyId });
         if (!response.ok) throw httpError(response.status);
-        await playPcm(call.ctx, response, signal, onPlaying);
+        await playPcm(call.ctx, response, signal, onPlaying, call.playback);
       },
     });
     capture.port.onmessage = ({ data }) => {
@@ -158,7 +188,7 @@ $('mute').addEventListener('click', () => {
   call.capture.port.postMessage(!call.muted);
   if (call.muted) call.turns.mute();
   $('mute').setAttribute('aria-pressed', String(call.muted));
-  $('mute').textContent = call.muted ? 'Включить микрофон' : 'Выключить микрофон';
+  muteLabel(call.muted);
   show(call, call.state);
 });
 window.addEventListener('keydown', (event) => {

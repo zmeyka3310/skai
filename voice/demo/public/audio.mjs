@@ -1,6 +1,6 @@
 // Gemini raw speech: mono signed 16-bit little-endian PCM at 24 kHz.
 import { sampleRate, speechTimeoutMs } from './speech-limits.mjs';
-export async function playPcm(ctx, response, outerSignal, onPlaying) {
+export async function playPcm(ctx, response, outerSignal, onPlaying, destination = ctx.destination) {
   const signal = AbortSignal.any([outerSignal, AbortSignal.timeout(speechTimeoutMs + 10000)]);
   const reader = response.body.getReader();
   const active = new Set();
@@ -26,7 +26,7 @@ export async function playPcm(ctx, response, outerSignal, onPlaying) {
         const values = buffer.getChannelData(0), view = new DataView(bytes.buffer);
         for (let i = 0; i < samples; i++) values[i] = view.getInt16(i * 2, true) / 32768;
         const source = ctx.createBufferSource();
-        source.buffer = buffer; source.connect(ctx.destination);
+        source.buffer = buffer; source.connect(destination);
         active.add(source);
         last = new Promise(resolve => { source.onended = () => { active.delete(source); source.disconnect(); resolve(); }; });
         next = Math.max(ctx.currentTime, next);
