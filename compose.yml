@@ -37,10 +37,51 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: "8099"
+      SKAI_ANALYTICS_DIR: /app/analytics
+      SKAI_OUTAGES_DIR: /app/state
+      SKAI_CONVERSATIONS_DIR: /app/conversations
+    volumes:
+      - dsh-analytics:/app/analytics
+      - dsh-state:/app/state
+      - dsh-conversations:/app/conversations
     networks:
       - backend
     labels:
       traefik.enable: "false"
+
+  admin:
+    profiles: [admin]
+    build: ./admin
+    depends_on: [dsh]
+    env_file:
+      - path: ./admin/.env
+        required: false
+        format: raw
+    environment:
+      NUXT_ANALYTICS_DIR: /data/analytics
+      SKAI_CONVERSATIONS_DIR: /data/conversations
+      NUXT_SECURE_COOKIE: "1"
+      SKAI_ADMIN_TRAEFIK: "1"
+    volumes:
+      - dsh-analytics:/data/analytics:ro
+      - dsh-conversations:/data/conversations:ro
+    networks: [ingress]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3030/admin/api/health').then(r=>{if(!r.ok) process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 4s
+      retries: 4
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${TRAEFIK_NETWORK:-traefik}"
+      traefik.http.routers.skai-admin.rule: 'Host(`${SKAI_DOMAIN:-skai.example.invalid}`) && (Path(`/admin`) || PathPrefix(`/admin/`))'
+      traefik.http.routers.skai-admin.entrypoints: "${TRAEFIK_HTTPS_ENTRYPOINT:-websecure}"
+      traefik.http.routers.skai-admin.tls: "true"
+      traefik.http.routers.skai-admin.tls.certresolver: "${TRAEFIK_CERT_RESOLVER:-letsencrypt}"
+      traefik.http.services.skai-admin.loadbalancer.server.port: "3030"
 
 networks:
   # A project-local bridge with outbound access; Dsh is not on ingress.
@@ -52,3 +93,6 @@ networks:
 
 volumes:
   middleware-sessions:
+  dsh-analytics:
+  dsh-state:
+  dsh-conversations:

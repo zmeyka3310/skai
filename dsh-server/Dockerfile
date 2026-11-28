@@ -17,6 +17,7 @@ RUN node scripts/patch-dsh-openrouter.mjs && node --test scripts/test-provider-u
 COPY --chown=node:node mode-plugin/index.js mode-plugin/package.json mode-plugin/cordis.patch.yml ./mode-plugin/
 COPY --chown=node:node scripts/bootstrap.mjs ./scripts/
 USER node
+RUN mkdir /app/analytics /app/state /app/conversations && chmod 700 /app/conversations
 RUN node scripts/bootstrap.mjs
 
 COPY --chown=node:node package.json ./

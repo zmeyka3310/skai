@@ -6,6 +6,9 @@ node_modules/
 *.log
 .env
 .env.*
+!admin/.env.example
+admin/.nuxt/
+admin/.output/
 .DS_Store
 deploy/.watchtower-docker/
 

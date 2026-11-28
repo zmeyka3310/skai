@@ -47,6 +47,7 @@ cd client && npm ci && npm run build && npm run demo
 | [docs/14-DEPLOY.md](docs/14-DEPLOY.md) | деплой: Docker среди вариантов, разворот одним скриптом |
 | [docs/15-INTERFACES.md](docs/15-INTERFACES.md) | требования к точкам соприкосновения и контрактам |
 | [docs/16-TRANSPORT.md](docs/16-TRANSPORT.md) | транспорт `entities.proto`: идентичность, категории, расхождения |
+| [docs/17-ADMIN.md](docs/17-ADMIN.md) | защищённая панель бизнес-аналитики и мониторинг аварий |
 | [docs/REVIEW.md](docs/REVIEW.md) | чек-лист ревью требований |
 | [docs/citations.md](docs/citations.md) | внешние источники |
 | [docs/adr/](docs/adr/) | зафиксированные решения (почему требования такие) |

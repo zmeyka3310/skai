@@ -1,0 +1,120 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { analyticsWriter } from '../../dsh-server/src/analytics.js'
+import { lookupAddress } from '../../dsh-server/src/synth.js'
+import { getInsights, aggregate } from '../server/utils/insights.mjs'
+import { createSessions, lifetime } from '../server/utils/sessions.mjs'
+import { conversationWriter } from '../../dsh-server/src/conversations.js'
+import { listConversations, readConversation } from '../server/utils/conversations.mjs'
+import { staffNetworks } from '../server/utils/staff-network.mjs'
+
+const now = Date.parse('2026-11-28T14:00:00Z')
+const at = hours => new Date(now + hours * 3600000).toISOString()
+const building = 'невский проспект|28'
+
+test('current versus previous windows, activity, channel attribution, and active outage cutoff', () => {
+  const events = [
+    { type: 'turn', kind: 'agent', at: at(-24), channel: 'chat', agentMs: 100 },
+    { type: 'turn', kind: 'voice_agent', at: at(0), channel: 'voice', agentMs: 200 },
+    { type: 'turn', kind: 'agent', at: at(-48), channel: 'chat' },
+    { type: 'turn', kind: 'agent', at: at(1), channel: 'chat' },
+    { type: 'lead', at: at(-1), tariff: 'home-500', address: building },
+  ]
+  const outages = [{ address: building, from: at(-2), until: at(0) }, { address: building, from: at(0), until: at(1) }]
+  const all = aggregate({ events, outages }, { range: '24h', channel: 'all', now })
+  assert.equal(all.counts.turns, 2)
+  assert.equal(all.previous.turns, 1)
+  assert.equal(all.counts.leads, 1)
+  assert.equal(all.activity.at(-1).voice, 1)
+  assert.equal(all.latency.chat.p95, 100)
+  assert.equal(all.network.active, 1)
+  const voice = aggregate({ events, outages }, { range: '24h', channel: 'voice', now })
+  assert.equal(voice.counts.leads, 0)
+  assert.equal(voice.counts.turns, 1)
+  assert.equal(voice.network.active, 1)
+})
+
+test('projection is allowlisted; demo alert is isolated; missing and malformed files are reported', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'skai-insights-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const live = () => getInsights({ dir, range: '24h', channel: 'all', now })
+  assert.equal((await live()).sources.events, 'missing')
+  const writer = analyticsWriter(dir, { demo: true, clock: () => new Date(now) })
+  const known = 'невский пр|28'
+  assert.equal(lookupAddress({ street: 'Невский проспект', house: '28' }).address_ref,
+    lookupAddress({ street: 'проспект Невский', house: '28' }).address_ref)
+  await writer.turn({ kind: 'voice_agent', uid: 'PRIVATE_MARKER', text: 'PRIVATE_MARKER', intent: 'PRIVATE_MARKER' })
+  await writer.application('/v1/leads', { address_ref: known, tariff_id: 'home-500', contact: 'PRIVATE_MARKER', summary: 'PRIVATE_MARKER' })
+  await writer.signals([{ address_key: known, apartment_count: 2, apartments: ['PRIVATE_MARKER'] }], 3, 24)
+  await writer.outages([{ address_key: known, from: at(-1), until: at(1), scope: 'PRIVATE_MARKER' },
+    { address_key: 'private source|28 apartment 17', from: at(-1), until: at(1) }])
+  assert.equal(await writer.demoSignal('улица другая|1', 3, 24), false)
+  assert.equal(await writer.demoSignal('невский пр|28', 3, 24), true)
+  assert.doesNotMatch((await Promise.all(['events.jsonl', 'outages.json', 'signals.json'].map(name => readFile(join(dir, name), 'utf8')))).join(''), /PRIVATE_MARKER/)
+  const liveResult = await live()
+  assert.equal(liveResult.network.active, 1)
+  assert.doesNotMatch(JSON.stringify(liveResult), /private source|apartment 17/)
+  assert.equal(liveResult.network.demoAlert, null)
+  assert.equal(liveResult.network.signals[0].count, 2)
+  const demo = await getInsights({ dir, demo: true, range: '24h', channel: 'all', now })
+  assert.equal(demo.network.demoAlert.address, building)
+  assert.equal(demo.network.signals[0].count, 3)
+  assert.equal(demo.network.notifications.some(row => row.address === building), false)
+  await writeFile(join(dir, 'outages.json'), '[')
+  assert.equal((await live()).sources.outages, 'partial')
+})
+
+test('sessions are expiring, revocable, and enforce configured password and throttling', () => {
+  let clock = now
+  const sessions = createSessions(() => clock)
+  const password = 'test-only-password'
+  assert.equal(sessions.login('', '').status, 503)
+  for (let i = 0; i < 12; i++) assert.equal(sessions.login('wrong', password).status, 401)
+  assert.equal(sessions.login(password, password).status, 429)
+  assert.equal(sessions.login(password, password, 'another-client').status, 200)
+  clock += 60_000
+  const first = sessions.login(password, password)
+  assert.ok(sessions.verify(first.token))
+  sessions.revoke(first.token)
+  assert.ok(!sessions.verify(first.token))
+  const second = sessions.login(password, password)
+  clock += lifetime * 1000
+  assert.ok(!sessions.verify(second.token))
+})
+
+test('private archive separates channels and returns earlier pages without overlap', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'skai-conversations-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const archive = conversationWriter(dir)
+  await Promise.all(Array.from({ length: 30 }, (_, i) => archive({ channel: 'chat', uid: 'test-identity', input: `test-${i}`, reply: 'ответ' })))
+  await archive({ channel: 'voice', uid: 'test-identity', input: 'voice', reply: '<script>escaped by UI</script>' })
+  const { threads } = await listConversations(dir, 1)
+  assert.equal(threads.length, 2)
+  assert.doesNotMatch(JSON.stringify(threads), /test-identity|test-29/)
+  const chat = threads.find(row => row.channel === 'chat')
+  const first = await readConversation(dir, chat.id)
+  assert.equal(first.turns.length, 25)
+  assert.equal(first.turns[0].user, 'test-29')
+  const second = await readConversation(dir, chat.id, first.next)
+  assert.deepEqual(second.turns.map(row => row.user), ['test-4', 'test-3', 'test-2', 'test-1', 'test-0'])
+  assert.equal(second.next, null)
+  assert.equal(await readConversation(dir, '../events'), null)
+  const alias = `chat-${'0'.repeat(64)}`
+  await symlink(join(dir, `${chat.id}.jsonl`), join(dir, `${alias}.jsonl`))
+  assert.equal(await readConversation(dir, alias), null)
+  assert.equal((await listConversations(dir, 1)).threads.length, 2)
+})
+
+test('archive staff allowlist accepts explicit IPv4/IPv6 ranges and fails closed', () => {
+  const staff = staffNetworks('192.0.2.0/27, 2001:db8::/64')
+  assert.equal(staff('192.0.2.31'), true)
+  assert.equal(staff('192.0.2.32'), false)
+  assert.equal(staff('2001:db8::1'), true)
+  assert.equal(staff(''), false)
+  assert.equal(staffNetworks('192.0.2.0/24, garbage'), null)
+  assert.equal(staffNetworks('0.0.0.0/0'), null)
+  assert.equal(staffNetworks(''), null)
+})

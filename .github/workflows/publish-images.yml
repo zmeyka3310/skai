@@ -28,6 +28,13 @@ jobs:
           bun-version: '1.4.4'
       - run: npm ci && npm test
         working-directory: middleware
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+      - run: npm ci && npm test && npm run build && npm run test:smoke
+        working-directory: admin
 
   publish-middleware:
     needs: test
@@ -94,14 +101,47 @@ jobs:
           tags: ${{ env.SKAI_IMAGE_PREFIX }}-dsh:${{ github.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
+  publish-admin:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set image prefix
+        run: printf 'SKAI_IMAGE_PREFIX=ghcr.io/%s\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Publish Admin
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ./admin
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha,scope=skai-admin
+          cache-to: type=gha,scope=skai-admin,mode=max,ignore-error=true
+          push: true
+          tags: ${{ env.SKAI_IMAGE_PREFIX }}-admin:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
   promote:
-    needs: [publish-middleware, publish-dsh]
+    needs: [publish-middleware, publish-dsh, publish-admin]
     runs-on: ubuntu-latest
     permissions:
       packages: write
     env:
       MIDDLEWARE_DIGEST: ${{ needs.publish-middleware.outputs.digest }}
       DSH_DIGEST: ${{ needs.publish-dsh.outputs.digest }}
+      ADMIN_DIGEST: ${{ needs.publish-admin.outputs.digest }}
     steps:
       - name: Set image prefix
         run: printf 'SKAI_IMAGE_PREFIX=ghcr.io/%s\n' "${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
@@ -109,13 +149,16 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Tag both images as latest
+      - name: Tag images as latest
         run: |
           : "${MIDDLEWARE_DIGEST:?Missing middleware image digest}" "${DSH_DIGEST:?Missing Dsh image digest}"
+          : "${ADMIN_DIGEST:?Missing admin image digest}"
           docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-middleware:latest" "${SKAI_IMAGE_PREFIX}-middleware@${MIDDLEWARE_DIGEST}"
           docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-dsh:latest" "${SKAI_IMAGE_PREFIX}-dsh@${DSH_DIGEST}"
-      - name: Promote both images to deploy
+          docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-admin:latest" "${SKAI_IMAGE_PREFIX}-admin@${ADMIN_DIGEST}"
+      - name: Promote images to deploy
         if: vars.SKAI_PROMOTE_DEPLOY == 'true'
         run: |
           docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-middleware:deploy" "${SKAI_IMAGE_PREFIX}-middleware@${MIDDLEWARE_DIGEST}"
           docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-dsh:deploy" "${SKAI_IMAGE_PREFIX}-dsh@${DSH_DIGEST}"
+          docker buildx imagetools create --tag "${SKAI_IMAGE_PREFIX}-admin:deploy" "${SKAI_IMAGE_PREFIX}-admin@${ADMIN_DIGEST}"
