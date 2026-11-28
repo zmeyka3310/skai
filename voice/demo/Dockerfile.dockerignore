@@ -1,0 +1,11 @@
+**
+!entities.proto
+!voice/
+!voice/http.mjs
+!voice/wav.mjs
+!voice/demo/
+!voice/demo/package.json
+!voice/demo/package-lock.json
+!voice/demo/server.mjs
+!voice/demo/public/
+!voice/demo/public/**

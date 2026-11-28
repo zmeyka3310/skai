@@ -1,0 +1,28 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #080d19; color: #f2f5ff; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { min-height: 100dvh; margin: 0; display: grid; place-items: center; padding: 1rem; background: radial-gradient(ellipse at 50% 20%, #182a42, transparent 65%); }
+main { width: min(100%, 35rem); border: 1px solid #374663; border-radius: 1.75rem; padding: clamp(1rem, 5vw, 2.5rem); text-align: center; background: #101929; box-shadow: 0 2rem 6rem #0007; }
+h1 { margin: .4rem 0 1.5rem; font-size: clamp(1.8rem, 5vw, 2.5rem); }
+.badge { font-size: .72rem; letter-spacing: .15em; color: #a8c6ff; }
+.orb { width: 7rem; height: 7rem; margin: auto; border-radius: 50%; border: 1px solid #688bc0; background: radial-gradient(circle at 30% 28%, #406f9d, #183653 72%); display: flex; align-items: center; justify-content: center; gap: .3rem; }
+.orb span { width: .25rem; height: 1.2rem; background: #e5f3ff; border-radius: 1rem; }
+.orb span:nth-child(2n) { height: 1.8rem; animation-delay: -.35s; }
+.orb span:nth-child(3) { height: 2.3rem; animation-delay: -.2s; }
+[data-state="speaking"] .orb span, [data-state="recording"] .orb span { animation-name: talk; animation-duration: .8s; animation-iteration-count: infinite; animation-direction: alternate; }
+[data-state="thinking"] .orb, [data-state="synthesizing"] .orb, [data-state="connecting"] .orb { animation: glow 1.4s infinite alternate; }
+[data-state="recording"] .orb { border-color: #8fe5be; }
+@keyframes talk { from { transform: scaleY(.5); } to { transform: scaleY(1.2); } }
+@keyframes glow { from { box-shadow: none; } to { box-shadow: 0 0 2rem #68abff80; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+#status { margin: 1.1rem 0 .45rem; font-size: 1.25rem; font-weight: 700; }
+.hint, footer { color: #c0cce4; }
+.hint { margin: 0 0 1.35rem; }
+#controls { display: flex; justify-content: center; gap: .5rem; flex-wrap: wrap; }
+button { border: 1px solid #607290; border-radius: .75rem; background: #23334c; color: inherit; min-height: 2.75rem; padding: .55rem .8rem; font: inherit; font-weight: 650; cursor: pointer; }
+button:focus-visible { outline: 2px solid #b0d5ff; outline-offset: 3px; }
+button:disabled { opacity: .5; cursor: default; }
+.primary { background: #a8c6ff; color: #0d1930; padding-inline: 1.5rem; }
+.hangup { background: #682d48; border-color: #a76a87; }
+#notice { color: #ffdc98; min-height: 1.5em; }
+footer { border-top: 1px solid #374663; padding-top: 1rem; font-size: .83rem; line-height: 1.5; }
