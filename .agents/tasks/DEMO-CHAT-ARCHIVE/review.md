@@ -5,3 +5,7 @@ Independent fresh-context subagent review: approve for external review, no block
 Non-blocking follow-ups incorporated: clarify HTTP 200 fallback coverage in docs; verify independent staff capture when both capture flags are active without exposing staff-only records to the demo dashboard.
 
 External non-author review is pending; do not merge before approval.
+
+Default-on intermediate revision: changes requested because production inherited the capture default. Resolved by the production override in the capture/view separation revision.
+
+Capture/view separation revision (`c7b1ddf`): independent subagent approved with no blockers. Confirmed base capture, production default off, separate authenticated viewing, unchanged protobuf relay and staff rules, shared UID/GID, and read-only admin mount. A Bun probe preserved all 20 concurrent appends. External approval is still pending.
