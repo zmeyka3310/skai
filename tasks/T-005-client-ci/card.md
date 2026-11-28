@@ -1,6 +1,6 @@
 # T-005 — Install client dependencies in CI
 
-- Status: `review` (independent review passed; awaiting external review)
+- Status: approved for merge (independent and external review passed)
 - Owner: current OpenCode implementation session
 - Branch/worktree: `task/t-005-client-ci` / `skai-client-ci`
 - Scope: `.github/workflows/publish-images.yml` and this task folder. Existing requirements and ADRs are unchanged.
