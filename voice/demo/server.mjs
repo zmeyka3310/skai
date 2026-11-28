@@ -16,6 +16,7 @@ const assets = new Map(await Promise.all([
   ['/', 'index.html', 'text/html; charset=utf-8'],
   ['/style.css', 'style.css', 'text/css; charset=utf-8'],
   ['/app.mjs', 'app.mjs', 'text/javascript; charset=utf-8'],
+  ['/visual.mjs', 'visual.mjs', 'text/javascript; charset=utf-8'],
   ['/capture.mjs', 'capture.mjs', 'text/javascript; charset=utf-8'],
   ['/audio.mjs', 'audio.mjs', 'text/javascript; charset=utf-8'],
   ['/detector.mjs', 'detector.mjs', 'text/javascript; charset=utf-8'],
