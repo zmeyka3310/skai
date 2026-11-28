@@ -23,6 +23,11 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
     }
     const client = { client_name: 'Тестовый клиент', phone: '+1 (202) 555-0100', apartment: '17' }
+    if (text.endsWith('TEST_INCIDENT')) {
+      const address = await (await fetch(`http://127.0.0.1:${process.env.PORT}/v1/facts/address?street=Невский+проспект&house=28`)).json()
+      const result = await action('incidents', { address_ref: address.address_ref, symptom: 'offline', severity: 'high' })
+      if (!result.ok || !(await result.json()).id) throw new Error('Incident rejected')
+    }
     if (text.endsWith('TEST_LEAD')) {
       const address = await (await fetch(`http://127.0.0.1:${process.env.PORT}/v1/facts/address?street=Невский+проспект&house=28`)).json()
       if (!(await action('leads', { ...client, tariff_id: 'home-500', address_ref: address.address_ref })).ok) throw new Error('Lead rejected')

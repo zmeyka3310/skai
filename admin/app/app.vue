@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChartNoAxesCombined, ClipboardList, LayoutGrid, LogOut, RefreshCw, MessagesSquare } from 'lucide-vue-next'
+import { ChartNoAxesCombined, ClipboardList, LayoutGrid, LogOut, RefreshCw, MessagesSquare, RadioTower } from 'lucide-vue-next'
 
 type Insights = Awaited<ReturnType<typeof import('../server/utils/insights.mjs').getInsights>>
 const config = useRuntimeConfig()
@@ -14,6 +14,7 @@ const data = shallowRef<Insights | null>(null)
 const demoMode = ref(false)
 const conversationsEnabled = ref(false)
 const archiveRevision = ref(0)
+const deskRevision = ref(0)
 const range = ref('24h')
 const channel = ref('all')
 const view = ref('overview')
@@ -29,6 +30,7 @@ let connectionGeneration = 0
 const navigation = [
   { id: 'overview', label: 'Обзор', icon: LayoutGrid },
   { id: 'requests', label: 'Заявки и визиты', icon: ClipboardList },
+  { id: 'incidents', label: 'Инциденты', icon: RadioTower },
   { id: 'demand', label: 'Спрос и визиты', icon: ChartNoAxesCombined },
   { id: 'conversations', label: 'Диалоги', icon: MessagesSquare },
 ]
@@ -52,6 +54,7 @@ async function refresh(force = false) {
   const request = new AbortController()
   activeRequest = request
   loading.value = true
+  if (view.value === 'incidents') deskRevision.value++
   try {
     const next = await $fetch<Insights>(`${base}api/insights`, { query: { range: range.value, channel: view.value === 'overview' ? channel.value : 'all' }, signal: request.signal, timeout: 4500, retry: 0 })
     if (activeRequest === request) {
@@ -203,6 +206,11 @@ onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
         </div>
       </header>
       <RequestPanel v-if="view === 'requests'" @expired="expire" />
+      <template v-else-if="view === 'incidents'">
+        <IncidentPanel :revision="deskRevision" @expired="expire" @published="refresh(true)" />
+        <NetworkPanel v-if="data" full signals-only :network="data.network" :signal-state="data.sources.signals" />
+        <p v-if="loadError" class="notice">Данные о сетевых сигналах недоступны.</p>
+      </template>
       <template v-else-if="view === 'conversations'">
         <ConversationPanel v-if="conversationsEnabled" :revision="archiveRevision" @expired="expire" />
         <UiCard v-else class="panel muted">Архив недоступен. Обратитесь к администратору стенда.</UiCard>

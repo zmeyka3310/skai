@@ -67,6 +67,7 @@ services:
       PORT: "8099"
       SKAI_ANALYTICS_DIR: /app/analytics
       SKAI_OUTAGES_DIR: /app/state
+      SKAI_INCIDENT_SOCKET: /app/desk/incident.sock
       SKAI_CRM_DIR: /app/crm
       SKAI_CONVERSATIONS_DIR: /app/conversations
       SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-1}"
@@ -74,6 +75,7 @@ services:
     volumes:
       - dsh-analytics:/app/analytics
       - dsh-state:/app/state
+      - incident-socket:/app/desk
       - dsh-crm:/app/crm
       - dsh-conversations:/app/conversations
       - demo-conversations:/app/demo-conversations
@@ -92,6 +94,7 @@ services:
         format: raw
     environment:
       NUXT_ANALYTICS_DIR: /data/analytics
+      SKAI_INCIDENT_SOCKET: /data/desk/incident.sock
       SKAI_CRM_DIR: /data/crm
       SKAI_CONVERSATIONS_DIR: /data/conversations
       SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-1}"
@@ -100,6 +103,7 @@ services:
       SKAI_ADMIN_TRAEFIK: "1"
     volumes:
       - dsh-analytics:/data/analytics:ro
+      - incident-socket:/data/desk:ro
       - dsh-crm:/data/crm:ro
       - dsh-conversations:/data/conversations:ro
       - demo-conversations:/data/demo-conversations:ro
@@ -133,6 +137,7 @@ volumes:
   middleware-sessions:
   dsh-analytics:
   dsh-state:
+  incident-socket:
   dsh-crm:
   dsh-conversations:
   demo-conversations:
