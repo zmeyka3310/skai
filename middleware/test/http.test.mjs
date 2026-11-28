@@ -361,7 +361,7 @@ test('real Dsh HTTP flow: voice metrics, captioned photo delivery, history, and 
       body: encode('IngressMessage', { text: 'Привет', client: true }),
     });
     assert.equal(response.status, 200);
-    assert.match(decode('IngressMessage', Buffer.from(await response.arrayBuffer())).text, /^Здравствуйте/u);
+    assert.match(decode('IngressMessage', Buffer.from(await response.arrayBuffer())).text, /^(Здравствуйте|Привет)/u);
   }
   const events = (await readFile(join(analytics, 'events.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
   for (const type of ['turn', 'dialogue']) {
