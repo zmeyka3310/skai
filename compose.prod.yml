@@ -51,7 +51,8 @@ services:
     environment:
       SKAI_ADMIN_PROXY_PEERS: 172.30.244.2/32
       SKAI_DEMO_CHAT_ARCHIVE: "${SKAI_DEMO_CHAT_ARCHIVE-0}"
-    networks: !override [admin-proxy]
+      SKAI_DSH_URL: http://dsh:8099
+    networks: !override [admin-proxy, backend]
     labels:
       traefik.docker.network: skai-admin-proxy
       traefik.http.routers.skai-admin.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && (Path(`/admin`) || PathPrefix(`/admin/`))'

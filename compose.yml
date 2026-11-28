@@ -103,13 +103,14 @@ services:
       SKAI_DEMO_CONVERSATIONS_DIR: /data/demo-conversations
       NUXT_SECURE_COOKIE: "1"
       SKAI_ADMIN_TRAEFIK: "1"
+      SKAI_DSH_URL: http://dsh:8099
     volumes:
       - dsh-analytics:/data/analytics:ro
       - incident-socket:/data/desk:ro
       - dsh-crm:/data/crm:ro
       - dsh-conversations:/data/conversations:ro
       - demo-conversations:/data/demo-conversations:ro
-    networks: [ingress]
+    networks: [ingress, backend]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
