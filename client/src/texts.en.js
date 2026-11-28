@@ -26,11 +26,6 @@ export default {
   welcomeBack: 'Welcome back! Let us continue where we left off.',
   emptyReply: 'The assistant sent no text. Please rephrase the question.',
   retry: 'Retry',
-  rating: {
-    like: 'Helpful answer',
-    dislike: 'Not helpful',
-    thanks: 'Thanks, noted',
-  },
   operator: {
     label: 'Contact an operator',
     href: 'https://skynet.example.invalid/contacts',

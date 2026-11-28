@@ -1297,34 +1297,3 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-
-/* ── оценка ответа ─────────────────────────────────────────────── */
-.sa-rate {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  animation: sa-in 0.22s ease both;
-}
-
-.sa-rate__btn {
-  border: 1px solid var(--sa-line);
-  border-radius: 8px;
-  background: #fff;
-  width: 28px;
-  height: 26px;
-  padding: 0;
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.sa-rate__btn:hover {
-  border-color: var(--sa-green);
-  background: var(--sa-green-tint);
-}
-
-.sa-rate__done {
-  font-size: 12px;
-  color: var(--sa-ink-2);
-}

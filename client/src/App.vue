@@ -182,7 +182,6 @@ const asMessage = (message) => ({
   from: message.client ? 'user' : 'bot',
   kind: 'text',
   text: message.text,
-  fromServer: true,
 })
 
 async function connectLive() {
@@ -225,7 +224,7 @@ async function liveSend(text, { resend = false } = {}) {
     const reply = await transport.send(value)
     typing.value = false
     if (reply.text) {
-      messages.value.push({ id: nextId(), from: 'bot', kind: 'text', text: reply.text, fromServer: true })
+      messages.value.push({ id: nextId(), from: 'bot', kind: 'text', text: reply.text })
     } else {
       messages.value.push({ id: nextId(), from: 'bot', kind: 'text', text: texts.emptyReply, system: true })
     }
@@ -253,13 +252,6 @@ function retry() {
     return
   }
   liveSend(lastSent, { resend: true })
-}
-
-function rate(message, rating) {
-  message.rating = rating
-  const detail = { messageId: message.id, rating }
-  window.__skaiFeedback = [...(window.__skaiFeedback || []), detail]
-  window.dispatchEvent(new CustomEvent('skai:feedback', { detail }))
 }
 
 function startChat() {
@@ -582,14 +574,6 @@ onBeforeUnmount(() => {
             <div v-else class="sa-row sa-row--bot">
               <template v-if="m.kind === 'text'">
                 <div class="sa-bubble sa-markdown" v-html="renderAssistantMarkdown(m.text)"></div>
-                <!-- оценка ответа: только для живых ответов сервера -->
-                <div v-if="m.fromServer && !m.system" class="sa-rate">
-                  <template v-if="!m.rating">
-                    <button type="button" class="sa-rate__btn" title="Ответ полезен" aria-label="Ответ полезен" @click="rate(m, 'up')">👍</button>
-                    <button type="button" class="sa-rate__btn" title="Ответ не помог" aria-label="Ответ не помог" @click="rate(m, 'down')">👎</button>
-                  </template>
-                  <span v-else class="sa-rate__done">Спасибо, учли</span>
-                </div>
               </template>
 
                 <!-- адрес проверен -->

@@ -211,19 +211,12 @@ check(
   `${afterReload.bubbles.length} пузырей, пользователя ${afterReload.users.length}`,
 );
 
-// кнопки оценки ответа
-const rated = await evalJs(`(() => {
-  const btn = document.querySelector('.sa-rate__btn');
-  if (!btn) return '';
-  btn.click();
-  return btn.getAttribute('aria-label') || 'yes';
-})()`);
-await sleep(600);
-const afterRate = await evalJs(`(() => ({
-  done: document.querySelectorAll('.sa-rate__done').length,
+// оценок под сообщениями больше нет
+const noRating = await evalJs(`(() => ({
+  buttons: document.querySelectorAll('.sa-rate__btn, .sa-rate').length,
   feedback: (window.__skaiFeedback || []).length,
 }))()`);
-check('live: кнопка оценки ответа работает', !!rated && afterRate.done > 0 && afterRate.feedback > 0, `${rated} → ${afterRate.done}, событий ${afterRate.feedback}`);
+check('live: под сообщениями нет кнопок оценки', noRating.buttons === 0 && noRating.feedback === 0, JSON.stringify(noRating));
 
 // закрытие и повторное открытие окна
 await evalJs(`document.querySelector('.sa-icon[title="Свернуть"]').click()`);

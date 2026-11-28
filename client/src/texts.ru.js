@@ -27,11 +27,6 @@ export default {
   welcomeBack: 'С возвращением! Продолжим с того места, где остановились.',
   emptyReply: 'Помощник не прислал текст ответа. Попробуйте переформулировать вопрос.',
   retry: 'Повторить',
-  rating: {
-    like: 'Ответ полезен',
-    dislike: 'Ответ не помог',
-    thanks: 'Спасибо, учли',
-  },
   operator: {
     label: 'Связаться с оператором',
     href: 'https://skynet.example.invalid/contacts',
