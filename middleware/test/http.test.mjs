@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import protobuf from 'protobufjs';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { aggregate } from '../../admin/server/utils/insights.mjs';
@@ -303,32 +304,25 @@ test('real Dsh HTTP flow: voice metrics, captioned photo delivery, history, and 
   const staff = join(dir, 'staff');
   await mkdir(staff);
   const productPhoto = await readFile(new URL('../../client/site/img/devices_WR3000.jpg', import.meta.url));
-  const runtime = join(dir, 'fake-dsh');
-  await writeFile(runtime, `#!${process.execPath}
-const readline = require('node:readline');
-readline.createInterface({ input: process.stdin }).on('line', (line) => {
-  const { id, method, params } = JSON.parse(line);
-  console.log(JSON.stringify({ id, result: {} }));
-  if (method !== 'session/query') return;
-  const image = params.contentBlocks.find((block) => block.type === 'image');
-  const photo = image?.mimeType === 'image/jpeg' && image.data === '${productPhoto.toString('base64')}';
-  console.log(JSON.stringify({ method: 'session.query.completed', params: {
-    sessionId: params.sessionId, finalResponse: photo ? 'Test photo received' : 'Private follow-up', finishReason: 'stop',
-  }}));
-});`, { mode: 0o700 });
   const decisions = await listen(async (req, res) => {
-    assert.ok(!(await readBody(req)).includes(productPhoto.toString('base64')), 'image must not reach a classifier');
+    const body = (await readBody(req)).toString();
+    assert.ok(!body.includes(productPhoto.toString('base64')), 'image must not reach a classifier');
+    const state = JSON.parse(body).state;
+    const turns = Array.isArray(state) ? state : JSON.parse(state);
+    const choice = turns.at(-1).endsWith('off-topic') ? 'ABUSE' : 'TECH_SUPPORT';
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ answers: {
-      category: { type: 'choice', choice: 'TECH_SUPPORT' }, intent: { choice: 'troubleshooting' }, needs_agent: { noul: 0 },
+      category: { type: 'choice', choice }, intent: { choice: 'troubleshooting' }, needs_agent: { noul: body.includes('TEST_VISIT') ? 1 : 0 },
     } }));
   });
   t.after(() => close(decisions.server));
   const dshPort = await listen();
   const portForDsh = dshPort.server.address().port;
   await close(dshPort.server);
+  const bin = join(dir, 'fake-dsh');
+  await writeFile(bin, `#!/bin/sh\nexec '${process.execPath}' '${fileURLToPath(new URL('../../admin/test/fake-dsh.mjs', import.meta.url))}'\n`, { mode: 0o700 });
   const dsh = start(process.execPath, '../../dsh-server/src/server.js', {
-    PORT: String(portForDsh), SKAI_VAR_DIR: dir, SKAI_DSH_HOME: dir, AGENT_CWD: dir, DSH_BIN: runtime, SKAI_ANALYTICS_DIR: analytics,
+    PORT: String(portForDsh), SKAI_VAR_DIR: dir, SKAI_DSH_HOME: dir, AGENT_CWD: dir, DSH_BIN: bin, SKAI_ANALYTICS_DIR: analytics,
     DECIDER_URL: `${decisions.url}/decisions`, DSH_API_TOKEN: 'dsh-test', SKAI_CONVERSATIONS_DIR: staff, SKAI_ARCHIVE_CONVERSATIONS: '1',
     SKAI_LIVE_CHAT_PHOTOS: '1',
   });
@@ -393,4 +387,23 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const [photoMessage] = decode('IngressHistory', Buffer.from(await restored.arrayBuffer())).history;
   assert.deepEqual(photoMessage, { text: 'Фото тестового роутера', client: true, media: productPhoto });
   for (const path of [archive, staff]) assert.equal((await readdir(path)).length, 2, 'photo session is not copied to an archive');
+  const crmCookie = (await fetch(`${base}/whoami`)).headers.get('set-cookie').split(';')[0];
+  const submit = text => fetch(`${base}/sendMessage`, { method: 'POST', headers: { cookie: crmCookie, 'content-type': pb }, body: encode('IngressMessage', { text, client: true }) });
+  const db = new DatabaseSync(join(dir, 'crm/requests.sqlite'), { readOnly: true });
+  try {
+    const offer = async () => assert.match(decode('IngressMessage', Buffer.from(await (await submit('TEST_VISIT')).arrayBuffer())).text, /Подтверждаете/);
+    const count = () => db.prepare('SELECT count(*) AS n FROM requests').get().n;
+    await offer();
+    assert.equal((await submit('off-topic')).status, 422);
+    assert.equal((await submit('Да')).status, 200);
+    assert.equal(count(), 0);
+    await offer();
+    const captioned = await fetch(`${base}/sendMessage`, { method: 'POST', headers: { cookie: crmCookie, 'content-type': pb }, body: encode('IngressMessage', { text: 'Да', media: productPhoto, client: true }) });
+    assert.equal(captioned.status, 200);
+    assert.equal(decode('IngressMessage', Buffer.from(await captioned.arrayBuffer())).text, 'Test photo received');
+    assert.equal(count(), 0, 'a photo caption is not a standalone booking confirmation');
+    await offer();
+    assert.equal((await submit('Да')).status, 200);
+    assert.equal(count(), 1);
+  } finally { db.close(); }
 });

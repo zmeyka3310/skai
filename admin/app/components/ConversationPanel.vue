@@ -10,6 +10,7 @@ const toolViews = {
   skai_create_incident: { label: 'Регистрация инцидента', icon: TriangleAlert },
   skai_visit_windows: { label: 'Поиск времени визита', icon: CalendarDays },
   skai_book_visit: { label: 'Бронирование визита', icon: CalendarCheck },
+  skai_edit_visit: { label: 'Изменение визита', icon: CalendarCheck },
   skai_billing_links: { label: 'Информация об оплате', icon: CreditCard },
 }
 type Turn = { at: string, user: string, reply: string, truncated: boolean, tools?: (keyof typeof toolViews)[] }

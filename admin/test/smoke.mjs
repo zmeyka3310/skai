@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { appendFile, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -29,6 +29,7 @@ const run = (path, env) => {
   child.stdout.on('data', data => { output += data })
   child.stderr.on('data', data => { output += data })
   children.push({ child, logs: () => output })
+  return child
 }
 async function wait(url) {
   for (let i = 0; i < 80; i++) {
@@ -61,11 +62,16 @@ try {
   await mkdir(analytics)
   const bin = join(temp, 'fake-dsh')
   await writeFile(bin, `#!/bin/sh\nexec '${process.execPath}' '${join(project, 'test/fake-dsh.mjs')}'\n`, { mode: 0o700 })
-  run('../dsh-server/src/server.js', { PORT: String(dshPort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
+  const deskSocket = join(temp, 'desk.sock')
+  await mkdir(join(temp, 'state'))
+  const legacyWindow = { address_key: 'невский пр|28', from: '2000-01-01T01:00:00Z', until: '2000-01-01T02:00:00Z' }
+  await writeFile(join(temp, 'state/outages.json'), JSON.stringify([legacyWindow, { ...legacyWindow, address_key: 'PRIVATE_MARKER' }, { ...legacyWindow, from: 'PRIVATE_MARKER' }]))
+  const startDsh = (port = dshPort) => run('../dsh-server/src/server.js', { SKAI_INCIDENT_SOCKET: deskSocket, PORT: String(port), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
     SKAI_VAR_DIR: join(temp, 'private'), SKAI_OUTAGES_DIR: join(temp, 'state'), SKAI_ANALYTICS_DIR: analytics, SKAI_ADMIN_DEMO_SIGNAL: '1',
     SKAI_CONVERSATIONS_DIR: conversations, SKAI_ARCHIVE_CONVERSATIONS: '1', DSH_API_TOKEN: token })
-  run('.output/server/index.mjs', { NITRO_PORT: String(adminPort), NITRO_HOST: '127.0.0.1', NUXT_ADMIN_PASSWORD: password,
-    NUXT_ANALYTICS_DIR: analytics, NUXT_SECURE_COOKIE: '0', NUXT_DEMO: '1', SKAI_CONVERSATIONS_DIR: conversations, SKAI_VIEW_CONVERSATIONS: '1', SKAI_STAFF_NETWORKS: '127.0.0.0/8' })
+  const primary = startDsh()
+  run('.output/server/index.mjs', { SKAI_INCIDENT_SOCKET: deskSocket, NITRO_PORT: String(adminPort), NITRO_HOST: '127.0.0.1', NUXT_ADMIN_PASSWORD: password,
+    SKAI_CRM_DIR: join(temp, 'live-private', 'crm'), NUXT_ANALYTICS_DIR: analytics, NUXT_SECURE_COOKIE: '0', NUXT_DEMO: '1', SKAI_CONVERSATIONS_DIR: conversations, SKAI_VIEW_CONVERSATIONS: '1', SKAI_STAFF_NETWORKS: '127.0.0.0/8' })
   await wait(`${api}/health`)
   await wait(`${dsh}/v1/ops/outages`)
   const page = await fetch(`${origin}/admin`)
@@ -76,6 +82,10 @@ try {
   assert.ok(asset)
   assert.equal((await fetch(`${origin}${asset}`)).status, 200)
   assert.equal((await fetch(`${api}/insights`)).status, 401)
+  assert.equal((await fetch(`${api}/requests`)).status, 401)
+  assert.equal((await fetch(`${api}/incidents`)).status, 401)
+  assert.equal((await fetch(`${api}/incidents`, { method: 'POST' })).status, 401)
+  assert.equal((await fetch(`${dsh}/v1/visit/edit`, { method: 'POST' })).status, 403)
   assert.equal((await fetch(`${api}/conversations`)).status, 401)
   const login = originHeader => fetch(`${api}/login`, { method: 'POST', headers: { origin: originHeader, 'content-type': 'application/json' }, body: JSON.stringify({ password }) })
   assert.equal((await login('http://other.example')).status, 403)
@@ -84,6 +94,9 @@ try {
   const cookie = entered.headers.get('set-cookie')
   assert.match(cookie, /Path=\/admin;.*HttpOnly;.*SameSite=Strict/i)
   const headers = { cookie: cookie.split(';')[0] }
+  const upgradeDesk = await (await fetch(`${api}/incidents`, { headers })).json()
+  assert.doesNotMatch(JSON.stringify(upgradeDesk), /PRIVATE_MARKER/)
+  assert.deepEqual(upgradeDesk.outages, [{ ...legacyWindow, from: new Date(legacyWindow.from).toISOString(), until: new Date(legacyWindow.until).toISOString(), active: false }])
   const updates = `${api.replace('http:', 'ws:')}/updates`
   async function deniedUpgrade(headers, status, endpoint = updates) {
     const result = await new Promise((resolve, reject) => {
@@ -176,8 +189,14 @@ try {
     await refreshed
     if (process.env.SKAI_SCREENSHOT) await pageView.screenshot({ path: process.env.SKAI_SCREENSHOT, fullPage: true })
     await pageView.setViewportSize({ width: 390, height: 844 })
-    await pageView.getByRole('button', { name: 'Сбои сети' }).click()
-    await pageView.getByText('Зарегистрированные сигналы').waitFor()
+    await pageView.getByRole('button', { name: 'Инциденты', exact: true }).click()
+    await pageView.getByRole('heading', { name: 'Сообщения от агента' }).waitFor()
+    await pageView.getByLabel('Дом', { exact: true }).selectOption('лиговский пр|100')
+    await pageView.getByLabel('Окончание (МСК)').fill(new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 16))
+    await pageView.getByRole('button', { name: 'Опубликовать аварию' }).click()
+    await pageView.getByText(/Авария подтверждена: Лиговский/).waitFor()
+    await pageView.getByRole('button', { name: 'Заявки и визиты', exact: true }).click()
+    await pageView.getByRole('heading', { name: 'Заявки на подключение и визиты мастера' }).waitFor()
     assert.ok(await pageView.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     await pageView.getByRole('button', { name: 'Диалоги', exact: true }).click()
     await pageView.getByRole('button', { name: /^Чат · / }).click()
@@ -207,6 +226,9 @@ try {
     assert.equal((await transport(category, uid, `На Невском проспекте, дом 28, квартира ${apartment}`, token, liveDsh)).status, 200)
   }
   assert.equal((await transport('SALES', 301n, 'TEST_LEAD', token, liveDsh)).status, 200)
+  const getRows = async () => (await (await fetch(`${api}/requests`, { headers })).json()).rows
+  assert.deepEqual(await getRows(), [])
+  assert.equal((await transport('SALES', 301n, 'Да', token, liveDsh)).status, 200)
   assert.equal((await transport('TECH_SUPPORT', 302n, 'TEST_FAILURE', token, liveDsh)).status, 200)
   assert.equal((await transport('HUMAN', 303n, 'Позовите оператора', token, liveDsh)).status, 200)
   assert.equal((await transport('TECH_SUPPORT', 304n, 'TEST_FAILURE', token, liveDsh)).status, 200)
@@ -215,11 +237,32 @@ try {
   assert.equal((await transport('TECH_SUPPORT', 308n, 'Не работает интернет', token, liveDsh)).status, 200)
   assert.equal((await transport('TECH_SUPPORT', 308n, 'На Лиговском проспекте, дом 100, квартира 21; проверяли на Невском', token, liveDsh)).status, 200)
   assert.equal((await transport('TECH_SUPPORT', 305n, 'TEST_VISIT', token, liveDsh)).status, 200)
+  assert.equal((await getRows()).length, 1)
+  await transport('TECH_SUPPORT', 305n, 'Нет', token, liveDsh)
+  await transport('TECH_SUPPORT', 305n, 'Да', token, liveDsh)
+  assert.equal((await getRows()).length, 1)
+  await transport('TECH_SUPPORT', 305n, 'TEST_VISIT', token, liveDsh)
+  const booked = await transport('TECH_SUPPORT', 305n, 'Да', token, liveDsh)
+  const visitId = decodeIngressMessage(Buffer.from(await booked.arrayBuffer())).text.match(/visit_[\w-]+/)[0]
+  await transport('TECH_SUPPORT', 305n, `TEST_EDIT ${visitId}`, token, liveDsh)
+  assert.equal((await getRows()).find(r => r.id === visitId).apartment, '17')
+  await transport('TECH_SUPPORT', 305n, 'Да', token, liveDsh)
   assert.equal((await transport('SALES', 306n, 'TEST_INVALID', token, liveDsh)).status, 200)
+  const register = await fetch(`${api}/requests`, { headers })
+  assert.equal(register.status, 200)
+  assert.equal(register.headers.get('cache-control'), 'no-store')
+  const { rows } = await register.json()
+  assert.equal(rows.length, 2)
+  assert.equal(rows.find(r => r.kind === 'visit').apartment, '19')
+  assert.equal(rows.find(r => r.kind === 'lead').tariff_id, 'home-500')
+  assert.ok(rows.every(r => r.phone === '+12025550100' && r.street === 'Невский проспект' && !Object.hasOwn(r, 'owner')))
   const concurrent = await Promise.all(['Проверьте скорость', 'Проверьте роутер'].map(text => transport('TECH_SUPPORT', 307n, text, token, liveDsh)))
   assert.deepEqual(concurrent.map(response => response.status), [200, 200])
   const { getInsights } = await import('../server/utils/insights.mjs')
   const live = await getInsights({ dir: liveDir, range: '24h', channel: 'all' })
+  await transport('VOICE', 309n, 'Позовите оператора +12025550100', token, liveDsh)
+  await transport('VOICE', 309n, 'Тестовая проблема +12025550100', token, liveDsh)
+  assert.doesNotMatch(await readFile(join(temp, 'live-private/audit.jsonl'), 'utf8'), /12025550100/)
   assert.deepEqual(live.outcomes, { success: 2, failure: 1, handoff: 1, unknown: 8, total: 12, decided: 3, rate: 2 / 3 })
   assert.equal(live.network.active, 0)
   assert.equal(live.network.signals[0].count, 3)
@@ -408,6 +451,44 @@ try {
   assert.ok(!restrictedMessages.includes(changed))
   assert.equal(demoMessages.filter(message => message === changed).length, demoChangeCount)
   assert.ok([...staffMessages, ...demoMessages, ...restrictedMessages].every(message => ['ready', 'heartbeat', 'insights-changed', changed].includes(message)))
+  const readDesk = async () => {
+    const response = await fetch(`${api}/incidents`, { headers: staffHeaders })
+    assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'no-store')
+    return response.json()
+  }
+  const facts = async (street = 'Невский', house = '28') => (await (await fetch(`${dsh}/v1/facts/address?${new URLSearchParams({ street, house })}`)).json()).outage
+  const submit = (body, source = origin) => fetch(`${api}/incidents`, { method: 'POST', headers: { ...staffHeaders, origin: source, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const input = { address_key: 'невский пр|28', until: new Date(Date.now() + 3600000).toISOString() }
+  assert.equal((await submit(input, 'http://other.example')).status, 403)
+  assert.equal((await submit({ ...input, address_key: 'unknown' })).status, 400)
+  assert.equal((await submit({ ...input, until: new Date(0).toISOString() })).status, 400)
+  assert.equal((await transport('VOICE', 901n, 'TEST_INCIDENT')).status, 200)
+  const [report] = (await readDesk()).reports
+  assert.equal(report.address_key, input.address_key); assert.equal(report.symptom, 'offline'); assert.equal(report.severity, 'high')
+  assert.equal(await facts(), null)
+  // Persistence failure must not publish the outage to the running agent.
+  const scratch = join(temp, 'state/outages.json.tmp')
+  await mkdir(scratch)
+  assert.equal((await submit(input)).status, 503)
+  assert.equal(await facts(), null)
+  await rm(scratch, { recursive: true })
+  assert.equal((await submit(input)).status, 201)
+  assert.equal((await facts()).until, input.until)
+  assert.equal(await facts('улица Ленина', '5'), null)
+  const contender = startDsh(await port())
+  assert.deepEqual(await once(contender, 'exit', { signal: AbortSignal.timeout(5000) }), [1, null])
+  assert.ok(children.at(-1).logs().includes('DSH outage state already in use'))
+  assert.equal((await readDesk()).reports[0].id, report.id)
+  primary.kill('SIGKILL'); await once(primary, 'exit') // crash leaves a stale socket; the OS releases the state lock
+  startDsh(); await wait(`${dsh}/v1/ops/outages`)
+  assert.equal((await facts()).until, input.until)
+  const afterRestart = await readDesk()
+  assert.equal(afterRestart.reports[0].id, report.id)
+  assert.ok(afterRestart.outages.some(o => o.address_key === input.address_key && o.active))
+  const past = { street: 'Невский', house: '28', from: new Date(0), until: new Date(1000) }
+  assert.equal((await fetch(`${dsh}/v1/ops/outages`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(past) })).status, 200)
+  assert.equal(await facts(), null)
+  console.log('Incident desk passed: agent report, staff publication, failed write, address lookup, expiry and restart.')
   console.log('Admin smoke passed: live archive writes, demo/staff isolation, dialogue outcomes, network signals, and logout.')
 } catch (error) {
   for (const child of children) console.error(child.logs())

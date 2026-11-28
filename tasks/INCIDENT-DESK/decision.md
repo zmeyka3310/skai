@@ -1,0 +1,3 @@
+# Incident desk integration
+
+Keep DSH the sole writer of private state. The existing outages.json and active-address lookup remain authoritative. DSH also persists structured agent reports in its private state directory. The authenticated admin API reads the desk and forwards staff submissions over a dedicated Unix socket shared only with admin; the socket exposes only the incident desk operations, not the general-purpose DSH API. The admin container retains its read-only mounts and stays off the backend network. Publishing is same-origin and requires an admin session. Re-publishing a building replaces its existing window as in DSH's ops contract. No automatic promotion of a report to a confirmed outage.

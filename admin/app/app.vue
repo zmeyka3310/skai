@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChartNoAxesCombined, LayoutGrid, LogOut, Radio, RefreshCw, MessagesSquare } from 'lucide-vue-next'
+import { ChartNoAxesCombined, ClipboardList, LayoutGrid, LogOut, RefreshCw, MessagesSquare, RadioTower } from 'lucide-vue-next'
 
 type Insights = Awaited<ReturnType<typeof import('../server/utils/insights.mjs').getInsights>>
 const config = useRuntimeConfig()
@@ -14,6 +14,7 @@ const data = shallowRef<Insights | null>(null)
 const demoMode = ref(false)
 const conversationsEnabled = ref(false)
 const archiveRevision = ref(0)
+const deskRevision = ref(0)
 const range = ref('24h')
 const channel = ref('all')
 const view = ref('overview')
@@ -28,7 +29,8 @@ let connectionGeneration = 0
 
 const navigation = [
   { id: 'overview', label: 'Обзор', icon: LayoutGrid },
-  { id: 'network', label: 'Сбои сети', icon: Radio },
+  { id: 'requests', label: 'Заявки и визиты', icon: ClipboardList },
+  { id: 'incidents', label: 'Инциденты', icon: RadioTower },
   { id: 'demand', label: 'Спрос и визиты', icon: ChartNoAxesCombined },
   { id: 'conversations', label: 'Диалоги', icon: MessagesSquare },
 ]
@@ -52,6 +54,7 @@ async function refresh(force = false) {
   const request = new AbortController()
   activeRequest = request
   loading.value = true
+  if (view.value === 'incidents') deskRevision.value++
   try {
     const next = await $fetch<Insights>(`${base}api/insights`, { query: { range: range.value, channel: view.value === 'overview' ? channel.value : 'all' }, signal: request.signal, timeout: 4500, retry: 0 })
     if (activeRequest === request) {
@@ -74,7 +77,7 @@ async function refresh(force = false) {
 }
 
 function refreshFromUpdate() {
-  if (view.value === 'conversations') return
+  if (['conversations', 'requests'].includes(view.value)) return
   if (loading.value) refreshPending = true
   else void refresh()
 }
@@ -158,7 +161,7 @@ function expire() {
   conversationsEnabled.value = false; view.value = 'overview'; demoMode.value = false
 }
 
-watch([range, channel, view], () => { if (view.value !== 'conversations') { data.value = null; void refresh(true) } })
+watch([range, channel, view], () => { if (!['conversations', 'requests'].includes(view.value)) { data.value = null; void refresh(true) } })
 onMounted(async () => {
   try {
     const session = await $fetch<{ authenticated: boolean, conversations: boolean }>(`${base}api/session`, { timeout: 4500 })
@@ -195,14 +198,20 @@ onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
     </aside>
     <main class="content">
       <header class="page-title">
-        <div class="title-row"><h1>{{ sections.label }}</h1><span v-if="demoMode" class="tag">Демо-данные</span></div>
-        <div v-if="view !== 'conversations'" class="filters">
+        <div class="title-row"><h1>{{ sections.label }}</h1><span v-if="demoMode" class="tag">{{ view === 'incidents' ? 'Сетевые сигналы: демо-данные' : 'Демо-данные' }}</span></div>
+        <div v-if="!['conversations', 'requests'].includes(view)" class="filters">
           <select v-model="range" aria-label="Период"><option v-for="option in ranges" :key="option[0]" :value="option[0]">{{ option[1] }}</option></select>
           <select v-if="view === 'overview'" v-model="channel" aria-label="Канал"><option v-for="option in channels" :key="option[0]" :value="option[0]">{{ option[1] }}</option></select>
           <UiButton aria-label="Обновить" :disabled="loading" @click="refresh()"><RefreshCw :size="15" /></UiButton>
         </div>
       </header>
-      <template v-if="view === 'conversations'">
+      <RequestPanel v-if="view === 'requests'" @expired="expire" />
+      <template v-else-if="view === 'incidents'">
+        <IncidentPanel :revision="deskRevision" @expired="expire" @published="refresh(true)" />
+        <NetworkPanel v-if="data" full signals-only :network="data.network" :signal-state="data.sources.signals" />
+        <p v-if="loadError" class="notice">Данные о сетевых сигналах недоступны.</p>
+      </template>
+      <template v-else-if="view === 'conversations'">
         <ConversationPanel v-if="conversationsEnabled" :revision="archiveRevision" @expired="expire" />
         <UiCard v-else class="panel muted">Архив недоступен. Обратитесь к администратору стенда.</UiCard>
       </template>
@@ -210,7 +219,7 @@ onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
         <p v-if="loadError" class="notice" role="alert">{{ data ? 'Не удалось обновить данные' : 'Данные недоступны' }}</p>
         <p v-if="!data && !loadError" class="muted" role="status">Загрузка…</p>
         <template v-if="data">
-          <p v-if="data.sources.events === 'partial' && view !== 'network'" class="muted">Неполные данные за период</p>
+          <p v-if="data.sources.events === 'partial'" class="muted">Неполные данные за период</p>
           <template v-if="view === 'overview'">
             <div class="split-grid">
               <UiCard class="panel outcome-summary">
@@ -230,7 +239,6 @@ onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
             </UiCard>
             <NetworkPanel v-if="data.network.demoAlert || hasNetwork" :network="data.network" :outage-state="data.sources.outages" :signal-state="data.sources.signals" />
           </template>
-          <NetworkPanel v-if="view === 'network'" :network="data.network" full :outage-state="data.sources.outages" :signal-state="data.sources.signals" />
           <template v-if="view === 'demand'">
             <div class="stats-grid"><UiCard v-for="item in demand" :key="item.key" class="panel"><h2>{{ item.label }}</h2><strong class="metric">{{ data.sources.events === 'missing' ? '—' : num(data.counts[item.key]) }}</strong></UiCard></div>
             <div class="split-grid">

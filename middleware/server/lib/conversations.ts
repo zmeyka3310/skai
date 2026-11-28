@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 let lastError = 0;
 const allowedTools = new Set(['skai_lookup_address', 'skai_list_tariffs', 'skai_router', 'skai_create_lead',
-  'skai_create_incident', 'skai_visit_windows', 'skai_book_visit', 'skai_billing_links']);
+  'skai_create_incident', 'skai_visit_windows', 'skai_book_visit', 'skai_edit_visit', 'skai_billing_links']);
 
 export async function archiveChat(uid: string, user: string, reply: string, at: string, toolHeader?: string | null, channel: 'chat' | 'voice' = 'chat') {
   const dir = process.env.SKAI_DEMO_CONVERSATIONS_DIR;

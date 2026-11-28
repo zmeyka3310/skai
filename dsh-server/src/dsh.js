@@ -80,13 +80,13 @@ export class DshRuntime {
   }
 
   #onLine(line) {
-    if (process.env.DEBUG_DSH) process.stderr.write(`<- ${line.slice(0, 300)}\n`);
     let frame;
     try {
       frame = JSON.parse(line);
     } catch {
       return;
     }
+    if (process.env.DEBUG_DSH) process.stderr.write(`dsh frame: ${frame.method ? 'event' : 'response'}\n`);
     if (frame.id !== undefined && frame.method === undefined) {
       const entry = this.pending.get(frame.id);
       if (!entry) return;
