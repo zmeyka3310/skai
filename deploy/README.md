@@ -16,12 +16,30 @@ On the VPS, install Docker Engine with the current Compose v2 plugin. Point the 
 
 ```sh
 docker --config "$PWD/deploy/.watchtower-docker" compose -f compose.yml -f compose.prod.yml up -d --no-build --pull always
-curl --fail --silent --show-error --output /dev/null https://skai.hudalla.dev/
+curl --fail --silent --show-error --output /dev/null https://skai.hudalla.dev/internet
 curl --fail --silent --show-error --output /dev/null https://skai.hudalla.dev/inject.js
 curl --fail --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://skai.hudalla.dev/api/whoami
 ```
 
-The API smoke check should print `204`. If the certificate isn't ready yet, check `docker compose -f compose.yml -f compose.prod.yml logs traefik` and retry. Open `https://skai.hudalla.dev/` to use the live chat widget. Traefik routes `/` and `/inject.js` to Nginx and `/api` to middleware on the same origin. Dsh is reachable by middleware at `http://dsh:8099`, with outbound internet access and no host port or Traefik route. Named volumes preserve middleware sessions and the ACME account and certificates across container replacement. Before applying the updated Compose files, make sure the `-frontend` image exists for the selected `SKAI_IMAGE_TAG`.
+The API smoke check should print `204`. If the certificate isn't ready yet, check `docker compose -f compose.yml -f compose.prod.yml logs traefik` and retry. Open `https://skai.hudalla.dev/internet` to use the live chat widget. Traefik routes `/internet` and `/inject.js` to Nginx; `/` and `/internet/` redirect to `/internet`. The `/api` path still goes directly to middleware on the same origin. Dsh is reachable by middleware at `http://dsh:8099`, with outbound internet access and no host port or Traefik route. Named volumes preserve middleware sessions and the ACME account and certificates across container replacement. Before applying the updated Compose files, make sure the `-frontend` image exists for the selected `SKAI_IMAGE_TAG`.
+
+When updating an install that served the chat at `/`, stop Watchtower **before** promoting this release to the rolling `deploy` tags:
+
+```sh
+docker compose -f compose.yml -f compose.prod.yml --profile autoupdate stop watchtower
+```
+
+Pin `SKAI_IMAGE_TAG` to the full published SHA of the new release, then apply both Compose files from that same release using the deploy command above. The new image with old routing makes `/` redirect to an unrouted URL; the old image with new routing returns `404` at `/internet`. After deploying, confirm both aliases return `302` and the relative `Location: /internet?check=1`:
+
+```sh
+for path in / /internet/; do
+  headers=$(curl --silent --show-error --dump-header - --output /dev/null "https://skai.hudalla.dev${path}?check=1") || exit 1
+  printf '%s\n' "$headers" | tr -d '\r' | grep -Eq '^HTTP/[^ ]+ 302([[:space:]]|$)' || exit 1
+  printf '%s\n' "$headers" | tr -d '\r' | grep -Fxi 'Location: /internet?check=1' || exit 1
+done
+```
+
+Resume Watchtower only after the new routing passes smoke checks and the rolling tags are ready. To roll back to the old `/` route, use both Compose files and the pinned image SHA from the older release together.
 
 ### Admin dashboard
 

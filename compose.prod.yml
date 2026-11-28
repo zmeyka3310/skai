@@ -8,7 +8,7 @@ services:
     restart: unless-stopped
     labels:
       traefik.docker.network: skai-ingress
-      traefik.http.routers.skai-frontend.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && (Path(`/`) || Path(`/inject.js`))'
+      traefik.http.routers.skai-frontend.rule: 'Host(`${SKAI_DOMAIN:-skai.hudalla.dev}`) && (Path(`/`) || Path(`/internet`) || Path(`/internet/`) || Path(`/inject.js`))'
       traefik.http.routers.skai-frontend.entrypoints: websecure
       traefik.http.routers.skai-frontend.tls.certresolver: letsencrypt
       com.centurylinklabs.watchtower.enable: "true"
