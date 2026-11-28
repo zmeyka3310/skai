@@ -13,6 +13,7 @@ const loadError = ref(false)
 const data = shallowRef<Insights | null>(null)
 const demoMode = ref(false)
 const conversationsEnabled = ref(false)
+const archiveRevision = ref(0)
 const range = ref('24h')
 const channel = ref('all')
 const view = ref('overview')
@@ -107,6 +108,7 @@ function connectUpdates() {
     keepAlive()
     if (signal === 'ready') { ready = true; reconnectDelay = 1000 }
     if (signal === 'ready' || signal === 'insights-changed') refreshFromUpdate()
+    if (signal === 'ready' || signal === 'conversations-changed') archiveRevision.value++
   }
   current.onclose = ({ code }) => {
     if (socket !== current) return
@@ -201,7 +203,7 @@ onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
         </div>
       </header>
       <template v-if="view === 'conversations'">
-        <ConversationPanel v-if="conversationsEnabled" @expired="expire" />
+        <ConversationPanel v-if="conversationsEnabled" :revision="archiveRevision" @expired="expire" />
         <UiCard v-else class="panel muted">Архив недоступен. Обратитесь к администратору стенда.</UiCard>
       </template>
       <template v-else>
@@ -221,9 +223,10 @@ onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
                 <dl><div v-for="item in outcomeStats" :key="item.key" class="list-row"><dt>{{ item.label }}</dt><dd>{{ data.outcomes.total ? num(data.outcomes[item.key]) : '—' }}</dd></div></dl>
               </UiCard>
             </div>
-            <UiCard v-if="data.outcomes.total" class="panel">
-              <div class="panel-head"><h2>Диалоги за период</h2><div class="legend"><span><i /> Чат</span><span><i /> Звонки</span></div></div>
-              <ActivityChart :rows="data.dialogueActivity" :range="range" />
+            <UiCard class="panel">
+              <div class="panel-head"><h2>Диалоги за последний час</h2><div class="legend"><span><i /> Чат</span><span><i /> Звонки</span></div></div>
+              <p v-if="data.sources.events === 'missing'" class="muted">Данные о диалогах недоступны.</p>
+              <ActivityChart v-else :rows="data.dialogueActivity" />
             </UiCard>
             <NetworkPanel v-if="data.network.demoAlert || hasNetwork" :network="data.network" :outage-state="data.sources.outages" :signal-state="data.sources.signals" />
           </template>

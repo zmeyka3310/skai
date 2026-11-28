@@ -130,8 +130,16 @@ export function aggregate(data, { range, channel, now, demo = false, sources = {
   const leads = current.filter(row => row.type === 'lead')
   const visits = current.filter(row => row.type === 'visit')
   const { latest, ...outcomes } = dialogueOutcomes(current)
-  const dialogueActivity = slots.map(({ at }) => ({ at, chat: 0, voice: 0, leads: 0 }))
-  for (const row of latest.values()) dialogueActivity[Math.min(bins - 1, Math.floor((row.at - start) / step))][row.channel]++
+  const dialogueStart = now - hour
+  const dialogueStep = hour / 12
+  const dialogueActivity = Array.from({ length: 12 }, (_, i) => ({ at: iso(dialogueStart + i * dialogueStep), chat: 0, voice: 0 }))
+  for (const row of latest.values()) {
+    if (row.at < dialogueStart) continue
+    const bucket = Math.min(11, Math.floor((row.at - dialogueStart) / dialogueStep))
+    dialogueActivity[bucket][row.channel]++
+    // Coalesce nearby bucket transitions so a busy hour does not trigger a snapshot per dialogue.
+    if (!demo) changesAt(Math.max(now + 15_000, row.at + hour - bucket * dialogueStep + 1))
+  }
   const order = (a, b) => timestamp(b.at) - timestamp(a.at)
   const outages = array(data.outages).flatMap(row => {
     const key = address(row?.address)

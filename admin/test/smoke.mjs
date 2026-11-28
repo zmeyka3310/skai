@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -14,6 +14,7 @@ const project = fileURLToPath(new URL('../', import.meta.url))
 const temp = await mkdtemp(join(tmpdir(), 'skai-admin-smoke-'))
 const password = 'test-only-password'
 const children = []
+const sockets = []
 let browser
 const port = () => new Promise((resolve, reject) => {
   const server = createServer().listen(0, '127.0.0.1', () => {
@@ -35,6 +36,17 @@ async function wait(url) {
     await delay(50)
   }
   throw new Error(`Service did not start: ${url}`)
+}
+
+async function observeArchive(origin, headers) {
+  const socket = new WebSocket(`${origin.replace('http:', 'ws:')}/admin/api/updates`, { headers: { ...headers, origin }, handshakeTimeout: 2000 })
+  sockets.push(socket)
+  const messages = []
+  socket.on('message', message => messages.push(message.toString()))
+  socket.on('error', error => messages.push(error.message))
+  const [ready] = await once(socket, 'message', { signal: AbortSignal.timeout(2000) })
+  assert.equal(ready.toString(), 'ready')
+  return messages
 }
 
 try {
@@ -119,7 +131,7 @@ try {
     await pageView.getByLabel('Пароль', { exact: true }).fill(password)
     await pageView.getByRole('button', { name: 'Войти' }).click()
     await pageView.getByText('Доля успешных диалогов').waitFor()
-    await pageView.getByRole('img', { name: /График обращений/ }).waitFor()
+    await pageView.getByRole('img', { name: /График обращений.*за последний час/ }).waitFor()
     assert.equal(await pageView.getByText('Демо-сигнал', { exact: true }).count(), 0)
   }
   const voice = (uid, text) => fetch(`${dsh}/v1/voice/message`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uid, text }) })
@@ -244,6 +256,7 @@ try {
     await pageView.goto(`${disabledOrigin}/admin/`)
     await pageView.getByLabel('Пароль', { exact: true }).fill(password)
     await pageView.getByRole('button', { name: 'Войти' }).click()
+    await pageView.getByText('Данные о диалогах недоступны.', { exact: true }).waitFor()
     await pageView.getByRole('button', { name: 'Диалоги', exact: true }).click()
     await pageView.getByText('Архив недоступен.', { exact: false }).waitFor()
   }
@@ -349,12 +362,59 @@ try {
     await pageView.getByText('TEST_TOOLS', { exact: true }).waitFor()
     assert.equal(await pageView.getByRole('list', { name: 'Вызовы инструментов' }).getByRole('listitem').count(), 3)
   }
-  console.log('Admin smoke passed: login, isolated demo and staff transcripts, dialogue outcomes, network signals, and logout.')
+
+  const demoMessages = await observeArchive(demoOrigin, demoHeaders)
+  const staffMessages = await observeArchive(origin, staffHeaders)
+  const restrictedMessages = await observeArchive(restrictedOrigin, { cookie: externalCookie, 'x-real-ip': '192.0.2.5' })
+  const changed = 'conversations-changed'
+  const waitForChanges = async (messages, count) => {
+    for (let i = 0; i < 100 && messages.filter(message => message === changed).length < count; i++) await delay(20)
+    assert.equal(messages.filter(message => message === changed).length, count)
+  }
+  // The native DSH writer appends to the open demo conversation.
+  assert.equal((await transport('VOICE', 805n, 'TEST_LIVE_APPEND', token, demoDsh)).status, 200)
+  await waitForChanges(demoMessages, 1)
+  assert.ok(!staffMessages.includes(changed))
+  if (pageView) await pageView.getByText('TEST_LIVE_APPEND', { exact: true }).waitFor({ timeout: 4000 })
+
+  // Middleware writes widget chat rows to this same volume and in this format.
+  const widgetId = `chat-${'a'.repeat(64)}`
+  const widgetFile = join(demoDir, `${widgetId}.jsonl`)
+  const row = user => `${JSON.stringify({ at: new Date().toISOString(), user, reply: 'test reply' })}\n`
+  await appendFile(widgetFile, row('TEST_NEW_CHAT'))
+  await waitForChanges(demoMessages, 2)
+  if (pageView) {
+    await pageView.getByRole('button', { name: /^Чат · aaaaaaaaaa/ }).click()
+    await pageView.getByText('TEST_NEW_CHAT', { exact: true }).waitFor({ timeout: 4000 })
+    await pageView.evaluate(() => window.testCloseUpdates())
+    await appendFile(widgetFile, row('TEST_AFTER_RECONNECT'))
+    await pageView.getByText('TEST_AFTER_RECONNECT', { exact: true }).waitFor({ timeout: 5000 })
+    await waitForChanges(demoMessages, 3)
+    await appendFile(widgetFile, Array.from({ length: 25 }, (_, i) => row(`TEST_BATCH_${i}`)).join(''))
+    await pageView.getByText('TEST_BATCH_24', { exact: true }).waitFor({ timeout: 4000 })
+    await pageView.getByRole('button', { name: 'Более ранние сообщения' }).click()
+    await pageView.getByText('TEST_NEW_CHAT', { exact: true }).waitFor({ timeout: 4000 })
+    await appendFile(widgetFile, row('TEST_WHILE_BROWSING'))
+    const showLatest = pageView.getByRole('button', { name: 'Проверить новые сообщения' })
+    await showLatest.waitFor({ timeout: 4000 })
+    assert.ok(await pageView.getByText('TEST_NEW_CHAT', { exact: true }).isVisible())
+    await showLatest.click()
+    await pageView.getByText('TEST_WHILE_BROWSING', { exact: true }).waitFor({ timeout: 4000 })
+    await waitForChanges(demoMessages, 5)
+  }
+  const demoChangeCount = demoMessages.filter(message => message === changed).length
+  assert.equal((await transport('SALES', 101n, 'TEST_STAFF_ONLY')).status, 200)
+  await waitForChanges(staffMessages, 1)
+  assert.ok(!restrictedMessages.includes(changed))
+  assert.equal(demoMessages.filter(message => message === changed).length, demoChangeCount)
+  assert.ok([...staffMessages, ...demoMessages, ...restrictedMessages].every(message => ['ready', 'heartbeat', 'insights-changed', changed].includes(message)))
+  console.log('Admin smoke passed: live archive writes, demo/staff isolation, dialogue outcomes, network signals, and logout.')
 } catch (error) {
   for (const child of children) console.error(child.logs())
   throw error
 } finally {
   await browser?.close()
+  for (const socket of sockets) socket.terminate()
   for (const { child } of children) child.kill()
   await rm(temp, { recursive: true, force: true })
 }
