@@ -2,5 +2,8 @@
   "name": "skai-voice-demo",
   "private": true,
   "type": "module",
-  "dependencies": { "protobufjs": "8.8.1" }
+  "dependencies": {
+    "lottie-web": "5.13.0",
+    "protobufjs": "8.8.1"
+  }
 }

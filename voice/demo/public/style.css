@@ -29,6 +29,7 @@ main {
 .stage { display: grid; justify-items: center; text-align: center; width: 100%; }
 .emblem {
   position: relative; isolation: isolate;
+  container-type: size;
   width: min(100%, 64rem); height: clamp(13rem, 41svh, 27rem);
   margin-bottom: clamp(.5rem, 2svh, 1.5rem);
 }
@@ -40,7 +41,7 @@ main {
 #field { display: block; width: 100%; height: 100%; opacity: 0; }
 .gl #field { opacity: 1; }
 /* The fallback is painted before JS starts; motion preferences never hide the artwork. */
-html:not(.gl) .emblem::after {
+html:not(.gl) .emblem:not(.has-mascot)::after {
   content: ''; position: absolute; height: 67%; aspect-ratio: 1; inset: 50% auto auto 50%;
   transform: translate(-50%, -50%) rotate(-27deg); border-radius: 50%;
   background:
@@ -48,6 +49,28 @@ html:not(.gl) .emblem::after {
     radial-gradient(circle at 35% 33%, transparent 38%, #0d251a8c 74%, #c6dbc1 96%),
     repeating-radial-gradient(ellipse at 6% 105%, transparent 0 5%, #e3ffc885 6%, #0b211740 6.8%, transparent 8%),
     conic-gradient(from 64deg at 40% 46%, #194e3d, #d7e6dc, #7ba77e, #24563a, #b2e86c, #446440, #194e3d);
+}
+.mascot {
+  position: absolute;
+  top: 50%; left: 50%;
+  translate: -50% -50%;
+  width: min(82cqh, 88%);
+  aspect-ratio: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 .45rem 1.75rem #0009);
+}
+.mascot [data-pose] { position: absolute; inset: 0; }
+.mascot svg { display: block; width: 100%; height: 100%; }
+[data-state='connecting'] .mascot { animation: cloud-float 1.4s ease-in-out infinite; }
+[data-state='listening']:not([data-muted='true']) .mascot { animation: cloud-float 3s ease-in-out infinite; }
+[data-state='recording'] .mascot { transform: translateY(-3%) scale(1.05); }
+[data-state='synthesizing'] .mascot, [data-state='buffering'] .mascot { filter: drop-shadow(0 0 1.25rem #a9f3f044); }
+[data-state='speaking'] .mascot { animation: cloud-speak .74s ease-in-out infinite; }
+@keyframes cloud-float { 50% { transform: translateY(-4%); } }
+@keyframes cloud-speak {
+  0%, 100% { transform: scale(1); }
+  36% { transform: translateY(-2.5%) scale(1.04, 1.08); }
+  68% { transform: translateY(1%) scale(1.025, .985); }
 }
 /* Stage lights stay behind the art, away from the reading surface. */
 .stage::before {
@@ -57,7 +80,7 @@ html:not(.gl) .emblem::after {
 [data-state='connecting'] { --wash: #698a5935; }
 [data-state='listening'], [data-state='recording'] { --wash: #649d263b; }
 [data-state='thinking'] { --wash: #b64f163f; }
-[data-state='synthesizing'], [data-state='speaking'] { --wash: #407e8040; }
+[data-state='synthesizing'], [data-state='buffering'], [data-state='speaking'] { --wash: #407e8040; }
 html:not(.gl) [data-state='thinking'] .emblem::after { filter: sepia(.85) saturate(1.8); }
 html:not(.gl) [data-state='speaking'] .emblem::after { filter: hue-rotate(80deg) saturate(.6); }
 .copy { max-width: 37rem; }
@@ -98,4 +121,8 @@ kbd { padding: .15rem .34rem; border: 1px solid var(--line); border-radius: .3re
   #status { font-size: 2.3rem; }
   .dock { max-width: 25rem; margin: 0; }
 }
-@media (prefers-reduced-motion: reduce) { button { transition: none; } button:hover:enabled { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+  button:hover:enabled { transform: none; }
+  #card .mascot { animation: none; transform: none; }
+}

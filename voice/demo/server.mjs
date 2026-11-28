@@ -16,12 +16,21 @@ const assets = new Map(await Promise.all([
   ['/', 'index.html', 'text/html; charset=utf-8'],
   ['/style.css', 'style.css', 'text/css; charset=utf-8'],
   ['/app.mjs', 'app.mjs', 'text/javascript; charset=utf-8'],
+  ['/mascot.mjs', 'mascot.mjs', 'text/javascript; charset=utf-8'],
   ['/visual.mjs', 'visual.mjs', 'text/javascript; charset=utf-8'],
   ['/capture.mjs', 'capture.mjs', 'text/javascript; charset=utf-8'],
   ['/audio.mjs', 'audio.mjs', 'text/javascript; charset=utf-8'],
   ['/detector.mjs', 'detector.mjs', 'text/javascript; charset=utf-8'],
   ['/turns.mjs', 'turns.mjs', 'text/javascript; charset=utf-8'],
 ].map(async ([path, name, type]) => [path, { type, body: await readFile(new URL(`./public/${name}`, import.meta.url)) }])));
+// Mascot artwork is optional; a missing clip must not take down the call UI.
+await Promise.all([
+  ['/lottie.js', './node_modules/lottie-web/build/player/lottie_light.min.js', 'text/javascript; charset=utf-8'],
+  ...['mascot', 'mascot-think', 'mascot-quiet'].map(name => [`/${name}.json`, `../../client/src/${name}.json`, 'application/json']),
+].map(async ([path, file, type]) => {
+  try { assets.set(path, { type, body: await readFile(new URL(file, import.meta.url)) }); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+}));
 
 function baseUrl(value, { publicTarget = false } = {}) {
   const url = new URL(value);

@@ -110,8 +110,14 @@ test('production paths: HTTPS Host/Origin, redirect and assets, scoped calls, be
   const page = await request('/', { method: 'GET', headers: { 'Sec-Fetch-Site': 'cross-site' } });
   assert.equal(page.status, 200);
   assert.match(await page.text(), /src="\.\/app\.mjs"/);
-  for (const file of ['style.css', 'app.mjs', 'capture.mjs', 'audio.mjs', 'detector.mjs', 'turns.mjs', 'visual.mjs']) {
+  for (const file of ['style.css', 'app.mjs', 'capture.mjs', 'audio.mjs', 'detector.mjs', 'turns.mjs', 'visual.mjs', 'mascot.mjs', 'lottie.js']) {
     assert.equal((await request(`/${file}`, { method: 'GET' })).status, 200);
+  }
+  for (const file of ['mascot.json', 'mascot-quiet.json', 'mascot-think.json']) {
+    const asset = await request(`/${file}`, { method: 'GET' });
+    assert.equal(asset.status, 200);
+    assert.equal(asset.headers.get('content-type'), 'application/json');
+    assert.ok((await asset.json()).layers.length);
   }
   assert.equal((await request('/wait.wav', { method: 'GET' })).status, 404);
   assert.equal((await request('/', { method: 'GET', headers: { Host: 'wrong.example.test' } })).status, 403);

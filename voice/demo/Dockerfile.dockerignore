@@ -10,3 +10,8 @@
 !voice/demo/public/
 !voice/demo/public/**
 voice/demo/public/*.wav
+!client/
+!client/src/
+!client/src/mascot.json
+!client/src/mascot-quiet.json
+!client/src/mascot-think.json

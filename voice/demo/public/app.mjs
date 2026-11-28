@@ -1,20 +1,24 @@
 import { playMp3, waitCue } from './audio.mjs';
 import { turns } from './turns.mjs';
 import { visual } from './visual.mjs';
+import { mascot } from './mascot.mjs';
 
 const demoUrl = (path) => new URL(path, import.meta.url);
 const $ = (id) => document.getElementById(id);
 const labels = {
   idle: 'Готов к звонку', connecting: 'Подключаемся…', listening: 'Скай слушает',
   recording: 'Говорите', thinking: 'Скай думает…', synthesizing: 'Готовим ответ…', speaking: 'Скай говорит',
+  buffering: 'Загружаем ответ…',
 };
 let current;
 const scene = visual($('field'));
+const cloud = mascot($('mascot'), scene.mascot);
 const hints = {
   idle: $('hint').textContent, connecting: 'Разрешите доступ к микрофону, чтобы начать.',
   listening: 'Задайте вопрос о домашнем интернете.', recording: 'Сделайте паузу, когда закончите.',
   thinking: 'Можно дополнить вопрос, пока Скай думает.', synthesizing: 'Скоро прозвучит ответ.',
   speaking: 'Чтобы перебить Ская, просто начните говорить.',
+  buffering: 'Подождите немного.',
 };
 
 function muteLabel(muted) {
@@ -27,13 +31,15 @@ function show(call, state) {
   if (state !== 'thinking') call?.waitCue?.stop();
   if (call) call.state = state;
   $('card').dataset.state = state;
+  $('card').dataset.muted = String(Boolean(call?.muted));
   scene.state(state);
+  cloud.state(state);
   $('hint').textContent = state === 'listening' && call?.muted ? 'Включите микрофон, чтобы продолжить.' : hints[state];
   $('status').textContent = state === 'listening' && call?.muted ? 'Микрофон выключен' : labels[state];
   $('start').hidden = state !== 'idle';
   $('controls').hidden = state === 'idle';
   $('mute').disabled = !call?.id;
-  $('cut').disabled = !['speaking', 'synthesizing'].includes(state);
+  $('cut').disabled = !['speaking', 'synthesizing', 'buffering'].includes(state);
 }
 
 function notice(text = '') { $('notice').textContent = text; }
@@ -163,10 +169,10 @@ async function start() {
         if (response.status !== 200) throw httpError(response.status);
         return (await response.json()).replyId;
       },
-      play: async (replyId, signal, onPlaying) => {
+      play: async (replyId, signal, onPlaying, onWaiting) => {
         const response = await api('api/speech', signal, { 'X-Reply-Id': replyId });
         if (!response.ok) throw httpError(response.status);
-        await playMp3(call.audio, response, signal, onPlaying);
+        await playMp3(call.audio, response, signal, onPlaying, onWaiting);
       },
     });
     capture.port.onmessage = ({ data }) => {
