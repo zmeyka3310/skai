@@ -63,7 +63,10 @@ try {
   const bin = join(temp, 'fake-dsh')
   await writeFile(bin, `#!/bin/sh\nexec '${process.execPath}' '${join(project, 'test/fake-dsh.mjs')}'\n`, { mode: 0o700 })
   const deskSocket = join(temp, 'desk.sock')
-  const startDsh = () => run('../dsh-server/src/server.js', { SKAI_INCIDENT_SOCKET: deskSocket, PORT: String(dshPort), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
+  await mkdir(join(temp, 'state'))
+  const legacyWindow = { address_key: 'невский пр|28', from: '2000-01-01T01:00:00Z', until: '2000-01-01T02:00:00Z' }
+  await writeFile(join(temp, 'state/outages.json'), JSON.stringify([legacyWindow, { ...legacyWindow, address_key: 'PRIVATE_MARKER' }, { ...legacyWindow, from: 'PRIVATE_MARKER' }]))
+  const startDsh = (port = dshPort) => run('../dsh-server/src/server.js', { SKAI_INCIDENT_SOCKET: deskSocket, PORT: String(port), HOST: '127.0.0.1', AGENT_CWD: temp, DSH_BIN: bin,
     SKAI_VAR_DIR: join(temp, 'private'), SKAI_OUTAGES_DIR: join(temp, 'state'), SKAI_ANALYTICS_DIR: analytics, SKAI_ADMIN_DEMO_SIGNAL: '1',
     SKAI_CONVERSATIONS_DIR: conversations, SKAI_ARCHIVE_CONVERSATIONS: '1', DSH_API_TOKEN: token })
   const primary = startDsh()
@@ -91,6 +94,9 @@ try {
   const cookie = entered.headers.get('set-cookie')
   assert.match(cookie, /Path=\/admin;.*HttpOnly;.*SameSite=Strict/i)
   const headers = { cookie: cookie.split(';')[0] }
+  const upgradeDesk = await (await fetch(`${api}/incidents`, { headers })).json()
+  assert.doesNotMatch(JSON.stringify(upgradeDesk), /PRIVATE_MARKER/)
+  assert.deepEqual(upgradeDesk.outages, [{ ...legacyWindow, from: new Date(legacyWindow.from).toISOString(), until: new Date(legacyWindow.until).toISOString(), active: false }])
   const updates = `${api.replace('http:', 'ws:')}/updates`
   async function deniedUpgrade(headers, status, endpoint = updates) {
     const result = await new Promise((resolve, reject) => {
@@ -469,7 +475,11 @@ try {
   assert.equal((await submit(input)).status, 201)
   assert.equal((await facts()).until, input.until)
   assert.equal(await facts('улица Ленина', '5'), null)
-  primary.kill(); await once(primary, 'exit')
+  const contender = startDsh(await port())
+  assert.deepEqual(await once(contender, 'exit', { signal: AbortSignal.timeout(5000) }), [1, null])
+  assert.ok(children.at(-1).logs().includes('DSH outage state already in use'))
+  assert.equal((await readDesk()).reports[0].id, report.id)
+  primary.kill('SIGKILL'); await once(primary, 'exit') // crash leaves a stale socket; the OS releases the state lock
   startDsh(); await wait(`${dsh}/v1/ops/outages`)
   assert.equal((await facts()).until, input.until)
   const afterRestart = await readDesk()

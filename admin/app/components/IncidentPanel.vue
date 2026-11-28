@@ -32,10 +32,11 @@ watch(() => props.revision, async (_, __, cleanup) => {
 async function publish() {
   const end = new Date(`${until.value}:00+03:00`)
   if (!building.value || !(end.getTime() > Date.now())) { message.value = 'Выберите дом и будущее время окончания по Москве.'; return }
+  const addressKey = building.value
   saving.value = true; message.value = ''
   try {
-    await $fetch(url, { method: 'POST', body: { address_key: building.value, until: end.toISOString() }, retry: 0 })
-    message.value = `Авария подтверждена: ${address(building.value)}, до ${date(end.toISOString())} МСК.`
+    await $fetch(url, { method: 'POST', body: { address_key: addressKey, until: end.toISOString() }, retry: 0 })
+    message.value = `Авария подтверждена: ${address(addressKey)}, до ${date(end.toISOString())} МСК.`
     until.value = ''; emit('published')
   } catch (e: any) {
     if (e?.statusCode === 401) emit('expired')
@@ -50,10 +51,10 @@ async function publish() {
   <template v-if="desk">
     <UiCard class="panel">
       <h2>Подтвердить аварию</h2>
-      <p class="muted">Авария начнётся сейчас. Для выбранного дома новое время окончания заменит прежнее.</p>
+      <p class="muted">Публикация меняет ответ агента по этому дому сразу, в том числе в деморежиме панели. Новое время окончания заменит прежнее.</p>
       <form class="incident-form" @submit.prevent="publish">
-        <div><label for="incident-building">Дом</label><select id="incident-building" v-model="building" required><option disabled value="">Выберите дом</option><option v-for="b in desk.buildings" :key="b.address_key" :value="b.address_key">{{ b.street }}, {{ b.house }}</option></select></div>
-        <div><label for="incident-until">Окончание (МСК)</label><input id="incident-until" v-model="until" type="datetime-local" required /></div>
+        <div><label for="incident-building">Дом</label><select id="incident-building" v-model="building" :disabled="saving" required><option disabled value="">Выберите дом</option><option v-for="b in desk.buildings" :key="b.address_key" :value="b.address_key">{{ b.street }}, {{ b.house }}</option></select></div>
+        <div><label for="incident-until">Окончание (МСК)</label><input id="incident-until" v-model="until" :disabled="saving" type="datetime-local" required /></div>
         <UiButton type="submit" variant="primary" :disabled="saving">Опубликовать аварию</UiButton>
       </form>
       <p v-if="message" role="status">{{ message }}</p>

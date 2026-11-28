@@ -198,7 +198,7 @@ onUnmounted(() => { stopUpdates(); activeRequest?.abort() })
     </aside>
     <main class="content">
       <header class="page-title">
-        <div class="title-row"><h1>{{ sections.label }}</h1><span v-if="demoMode" class="tag">Демо-данные</span></div>
+        <div class="title-row"><h1>{{ sections.label }}</h1><span v-if="demoMode" class="tag">{{ view === 'incidents' ? 'Сетевые сигналы: демо-данные' : 'Демо-данные' }}</span></div>
         <div v-if="!['conversations', 'requests'].includes(view)" class="filters">
           <select v-model="range" aria-label="Период"><option v-for="option in ranges" :key="option[0]" :value="option[0]">{{ option[1] }}</option></select>
           <select v-if="view === 'overview'" v-model="channel" aria-label="Канал"><option v-for="option in channels" :key="option[0]" :value="option[0]">{{ option[1] }}</option></select>

@@ -1,9 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, unlink } from 'node:fs/promises';
+import { chmod, lstat, unlink } from 'node:fs/promises';
+import { createConnection } from 'node:net';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { deskBuildings, uniqueBuildingKey } from './synth.js';
+
+// Both facts and ops depend on a process-local outage snapshot. Hold an OS-backed
+// SQLite lock on the state volume for the entire DSH lifetime, including startup.
+export function lockOutageWriter(file) {
+  const db = new DatabaseSync(file);
+  try { db.exec('BEGIN EXCLUSIVE'); } catch { db.close(); throw new Error('DSH outage state already in use'); }
+  return db;
+}
 
 export function incidentReports(file) {
   const db = new DatabaseSync(file);
@@ -49,7 +58,15 @@ export async function listenIncidentDesk(socket, { reports, listOutages, publish
       send(201, { status: 'confirmed' });
     } catch { send(503, {}); }
   });
-  await unlink(socket).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  const entry = await lstat(socket).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  if (entry) {
+    if (!entry.isSocket()) throw new Error('Incident desk path is not a socket');
+    const probe = createConnection(socket);
+    try { await once(probe, 'connect'); throw new Error('Incident desk socket in use'); }
+    catch (error) { if (error.code !== 'ECONNREFUSED') throw error; }
+    finally { probe.destroy(); }
+    await unlink(socket);
+  }
   server.listen(socket);
   await once(server, 'listening');
   await chmod(socket, 0o600);

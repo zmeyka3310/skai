@@ -1,5 +1,6 @@
 /** Deterministic synthetic SkyNet domain for the demo; unknown addresses are labelled by the decider. */
-import { writeFileSync, renameSync } from 'node:fs';
+import { closeSync, fsyncSync, openSync, writeFileSync, renameSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 const streetNorm = (street) =>
   String(street)
@@ -72,7 +73,11 @@ export async function loadOutages(file) {
   try {
     const parsed = JSON.parse(await readFile(file, "utf8"));
     if (!Array.isArray(parsed)) throw new Error('Invalid outage snapshot');
-    outages = parsed;
+    outages = parsed.flatMap(row => {
+      const building = HOUSES.get(row?.address_key);
+      if (!building || typeof row.from !== 'string' || typeof row.until !== 'string' || !(Date.parse(row.from) < Date.parse(row.until))) return [];
+      return [{ ...row, street: building.street, house: building.house, from: new Date(row.from).toISOString(), until: new Date(row.until).toISOString() }];
+    });
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     outages = [];
@@ -83,6 +88,8 @@ export async function loadOutages(file) {
 function commitOutages(file, next) {
   writeFileSync(`${file}.tmp`, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, flush: true });
   renameSync(`${file}.tmp`, file);
+  const directory = openSync(dirname(file), 'r');
+  try { fsyncSync(directory); } finally { closeSync(directory); }
   outages = next;
 }
 

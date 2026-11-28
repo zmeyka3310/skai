@@ -28,7 +28,7 @@ import {
   routerVerdict,
   setOutage,
 } from "./synth.js";
-import { incidentReports, listenIncidentDesk } from './incident-desk.js';
+import { incidentReports, listenIncidentDesk, lockOutageWriter } from './incident-desk.js';
 import { requestRegister } from "./requests.js";
 import {
   listPotentials,
@@ -459,6 +459,7 @@ function json(response, status, payload) {
 }
 
 await mkdir(dirname(OUTAGES_FILE), { recursive: true });
+const writerLock = lockOutageWriter(join(dirname(OUTAGES_FILE), 'outage-writer.sqlite'));
 const reports = incidentReports(join(dirname(OUTAGES_FILE), 'incident-reports.sqlite'));
 await loadOutages(OUTAGES_FILE);
 await loadSignals(SIGNALS_FILE);
@@ -738,6 +739,6 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
     runtime.stop();
     if (desk) desk.close();
-    server.close(() => process.exit(0));
+    server.close(() => { writerLock.close(); process.exit(0); });
   });
 }
