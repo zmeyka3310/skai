@@ -4,8 +4,8 @@ export type IncidentAction = { action: 'create', address_key: string } | { actio
 export type IncidentBuilding = { address_key: string, street: string, house: string, district?: string | null }
 export type IncidentBuildingResults = { buildings: IncidentBuilding[], truncated: boolean }
 
-export function incidentBuildingSearch(street: string, house: string) {
-  return incidentDesk(undefined, `/buildings?${new URLSearchParams({ street, house })}`)
+export function incidentBuildingSearch(street: string, house?: string) {
+  return incidentDesk(undefined, `/buildings?${new URLSearchParams(house === undefined ? { street } : { street, house })}`)
 }
 
 export function incidentDesk(input?: IncidentAction, path = input ? '/outages' : '/desk') {

@@ -54,7 +54,7 @@ export async function listenIncidentDesk(socket, { reports, listOutages, change 
       if (req.method === 'GET' && req.url?.startsWith('/buildings?')) {
         const query = new URLSearchParams(req.url.slice('/buildings?'.length));
         const street = query.get('street')?.trim(), house = query.get('house')?.trim();
-        if (query.size !== 2 || !street || street.length > 160 || /[\p{Cc}|]/u.test(street) || !house || house.length > 20 || !/^\d{1,5}\p{L}?(?: *(?:[/.-]|к(?:орп(?:ус)?\.?)?|с(?:тр(?:оение)?\.?)?) *\d{1,5}\p{L}?| +лит(?:ера)?\.? *\p{L})?$/iu.test(house)) return send(400, {});
+        if (query.size !== (query.has('house') ? 2 : 1) || !street || street.length < 2 || street.length > 160 || !/[\p{L}\d]/u.test(street) || /[\p{Cc}|]/u.test(street) || (house !== undefined && (house.length > 20 || !/^\d{1,5}\p{L}?(?: *(?:[/.-]|к(?:орп(?:ус)?\.?)?|с(?:тр(?:оение)?\.?)?) *\d{1,5}\p{L}?| +лит(?:ера)?\.? *\p{L})?$/iu.test(house)))) return send(400, {});
         return send(200, searchDeskBuildings(street, house));
       }
       if (req.method !== 'POST' || req.url !== '/outages') return send(404, {});
