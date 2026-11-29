@@ -50,6 +50,15 @@ test('current versus previous windows, activity, channel attribution, and active
   assert.equal(voice.network.active, 1)
 })
 
+test('network analytics accepts numbered registry streets and does not expose apartment-qualified keys', () => {
+  const address = '1-я линия (тестовый № 2)|28'
+  const row = { address, from: at(-1), until: null }
+  const withBlock = `${address} к 2`
+  const outages = [row, { ...row, address: withBlock }, ...['|17', ' кв. 17', 'кв.17'].map(suffix => ({ ...row, address: `${address}${suffix}` }))]
+  const result = aggregate({ outages }, { range: '24h', channel: 'all', now })
+  assert.deepEqual(result.network.outages.map(row => row.address), [address, withBlock])
+})
+
 test('dialogues use the latest observation, exclude handoffs and unknowns from rate, and never expose correlation keys', () => {
   const row = (dialogue, offset, outcome, channel = 'chat') => ({ type: 'dialogue', dialogue, at: at(offset), outcome, channel })
   const events = [row('one', -1, 'success'), row('one', -2, 'failure'), row('two', -3, 'failure'), row('three', -2, 'handoff'),

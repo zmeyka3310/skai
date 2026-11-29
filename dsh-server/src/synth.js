@@ -3,43 +3,60 @@ import { closeSync, fsyncSync, openSync, writeFileSync, renameSync } from 'node:
 import { dirname } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 
-const streetNorm = (street) =>
+const streetLabel = (street) =>
   String(street)
     .toLowerCase()
     .replace(/ё/g, "е")
     .replace(/[.,]/g, " ")
-    .replace(/(^|\s)(проспект|пр-т|пр)(?=\s|$)/gu, "$1пр")
-    .replace(/(^|\s)(улица|ул)(?=\s|$)/gu, "$1ул")
     .replace(/\s+/g, " ")
     .trim();
+
+const streetNorm = (street) =>
+  streetLabel(street)
+    .replace(/(^|\s)(проспект|пр-т|пр)(?=\s|$)/gu, "$1пр")
+    .replace(/(^|\s)(улица|ул)(?=\s|$)/gu, "$1ул");
 
 const key = (street, house) => `${streetNorm(street)}|${String(house).trim().toLowerCase()}`;
 export const buildingKey = key;
 
 const TYPE_WORDS = /(^|\s)(проспект|пр|улица|ул|переулок|пер|бульвар|б-р|набережная|наб|площадь|пл|шоссе|ш)(?=\s|$)/gu;
 const streetCore = (street) => streetNorm(street).replace(TYPE_WORDS, " ").replace(/\s+/g, " ").trim();
+const streetTypes = value => (value.match(TYPE_WORDS) ?? []).map(word => word.trim()).join(' ');
 
 /** Tolerant address match: "Невский 28" and "Невский проспект, 28" are the same house. */
 // With the full city there are 100k+ houses: bucket by house number so a lookup stays O(1)-ish.
 let byNumber = new Map();
+let byStreet = new Map();
 let streetDistricts = new Map();
 let ambiguous = new Map(); // street|house seen in several districts (same name, different area)
 const reindex = () => {
   byNumber = new Map();
+  byStreet = new Map();
   for (const [houseKey, entry] of HOUSES) {
-    const number = String(entry.house).trim().toLowerCase();
+    const number = houseNumber(entry.house);
     const bucket = byNumber.get(number) ?? [];
     bucket.push([houseKey, entry]);
     byNumber.set(number, bucket);
+    const name = streetNorm(entry.street);
+    let street = byStreet.get(name);
+    if (!street) {
+      street = { labels: new Set(), core: streetCore(name), types: streetTypes(name), houses: new Map() };
+      byStreet.set(name, street);
+    }
+    street.labels.add(streetLabel(entry.street));
+    street.houses.set(number, houseKey);
   }
 };
 
-const findHouse = (street, house) => {
-  const number = String(house).trim().toLowerCase();
+const houseNumber = house => String(house).trim().toLowerCase();
+const houseMatches = (street, house) => {
   const core = streetCore(street);
-  const types = value => (streetNorm(value).match(TYPE_WORDS) ?? []).map(word => word.trim()).join(' ');
-  const requestedType = types(street);
-  const matches = [...HOUSES].filter(([, entry]) => entry.house.toLowerCase() === number && streetCore(entry.street) === core && (!requestedType || requestedType === types(entry.street)));
+  const requestedType = streetTypes(streetNorm(street));
+  return (byNumber.get(houseNumber(house)) ?? []).filter(([, entry]) => streetCore(entry.street) === core && (!requestedType || requestedType === streetTypes(streetNorm(entry.street))));
+};
+
+const findHouse = (street, house) => {
+  const matches = houseMatches(street, house);
   return matches.length === 1 ? { key: matches[0][0], entry: matches[0][1] } : null;
 };
 
@@ -53,6 +70,7 @@ const HOUSE_LIST = [
 import { SKYNET_ROUTER, verdictFor } from "./routers.js";
 
 let HOUSES = new Map(HOUSE_LIST.map((house) => [key(house.street, house.house), house]));
+reindex();
 
 /** Load the generated city coverage (districts -> quarters -> houses) on top of the demo set. */
 export async function loadCoverage(file) {
@@ -107,6 +125,31 @@ export async function loadCoverage(file) {
 }
 export const isKnownBuildingKey = value => HOUSES.has(value);
 export const deskBuildings = () => HOUSE_LIST.map(({ street, house }) => ({ street, house, address_key: key(street, house) }));
+
+export function deskBuilding(addressKey) {
+  const entry = HOUSES.get(addressKey);
+  return entry ? { street: entry.street, house: entry.house, district: entry.district ?? entry.area ?? null } : null;
+}
+
+export function searchDeskBuildings(street, house) {
+  const label = streetLabel(street), name = streetNorm(street), core = streetCore(name), types = streetTypes(name);
+  const number = house ? houseNumber(house) : null;
+  const limit = 20;
+  const groups = [[], [], []];
+  for (const [candidate, entry] of byStreet) {
+    if (number && !entry.houses.has(number)) continue;
+    const coreMatch = core && (!types || entry.types === types);
+    const rank = candidate === name ? 0 : coreMatch && entry.core === core ? 1
+      : candidate.startsWith(name) || [...entry.labels].some(value => value.startsWith(label)) || (coreMatch && entry.core.startsWith(core)) ? 2 : -1;
+    if (rank >= 0) groups[rank].push(number ? [entry.houses.get(number)] : entry.houses.values());
+  }
+  const buildings = [];
+  for (const matches of groups) for (const keys of matches) for (const address_key of keys) {
+    if (buildings.length === limit) return { buildings, truncated: true };
+    buildings.push({ address_key, ...deskBuilding(address_key) });
+  }
+  return { buildings, truncated: false };
+}
 
 const TARIFFS = [
   { id: "start-200", name: "Старт", mbps: 200, technology: "fiber", price: 450, promo: { price: 350, months: 3, scope: [key("Невский проспект", "28")] } },

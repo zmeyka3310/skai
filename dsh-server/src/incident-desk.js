@@ -4,7 +4,7 @@ import { createConnection } from 'node:net';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
-import { deskBuildings, uniqueBuildingKey } from './synth.js';
+import { deskBuilding, deskBuildings, searchDeskBuildings, uniqueBuildingKey } from './synth.js';
 
 // Both facts and ops depend on a process-local outage snapshot. Hold an OS-backed
 // SQLite lock on the state volume for the entire DSH lifetime, including startup.
@@ -44,8 +44,18 @@ export async function listenIncidentDesk(socket, { reports, listOutages, change 
       if (req.method === 'GET' && req.url === '/desk') {
         const rows = listOutages();
         const promoted = new Map(rows.flatMap(o => (o.report_ids ?? []).map(r => [r, o.id])));
-        const outages = rows.map(({ id, address_key, from, until, active }) => ({ id, address_key, from, until, active }));
-        return send(200, { buildings, reports: reports.latest().map(r => ({ ...r, incident_id: promoted.get(r.id) ?? null })), outages });
+        const label = addressKey => {
+          const building = deskBuilding(addressKey);
+          return building ? { street: building.street, house: building.house } : {};
+        };
+        const outages = rows.map(({ id, address_key, from, until, active }) => ({ id, address_key, from, until, active, ...label(address_key) }));
+        return send(200, { buildings, reports: reports.latest().map(r => ({ ...r, ...label(r.address_key), incident_id: promoted.get(r.id) ?? null })), outages });
+      }
+      if (req.method === 'GET' && req.url?.startsWith('/buildings?')) {
+        const query = new URLSearchParams(req.url.slice('/buildings?'.length));
+        const street = query.get('street')?.trim(), house = query.get('house')?.trim();
+        if (query.size !== (query.has('house') ? 2 : 1) || !street || street.length < 2 || street.length > 160 || !/[\p{L}\d]/u.test(street) || /[\p{Cc}|]/u.test(street) || (house !== undefined && (house.length > 20 || !/^\d{1,5}\p{L}?(?: *(?:[/.-]|к(?:орп(?:ус)?\.?)?|с(?:тр(?:оение)?\.?)?) *\d{1,5}\p{L}?| +лит(?:ера)?\.? *\p{L})?$/iu.test(house)))) return send(400, {});
+        return send(200, searchDeskBuildings(street, house));
       }
       if (req.method !== 'POST' || req.url !== '/outages') return send(404, {});
       const chunks = []; let bytes = 0;
