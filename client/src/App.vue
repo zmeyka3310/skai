@@ -9,6 +9,7 @@ import texts from './texts.js'
 import { createSession } from './demo/engine.js'
 import { renderAssistantMarkdown } from './markdown.js'
 import { encodeChatPhoto, isChatPhoto, photoTypes } from './photo.js'
+import { measureSiteHeader } from './site-header.js'
 
 const props = defineProps({
   config: { type: Object, default: () => ({}) },
@@ -42,7 +43,6 @@ const typing = ref(false)
 const draft = ref('')
 const photoMenu = ref(false)
 const draftPhoto = ref('')
-const photoConsent = ref(false)
 let draftMedia
 const photoError = ref('')
 const photoLoading = ref(false)
@@ -92,8 +92,7 @@ const placeholder = computed(() => {
 })
 
 const busy = computed(() => typing.value || livePhase.value === 'init')
-const canSend = computed(() => !!draft.value.trim() && !busy.value && !photoLoading.value &&
-  (!isLive || !draftPhoto.value || photoConsent.value))
+const canSend = computed(() => !!draft.value.trim() && !busy.value && !photoLoading.value)
 const headerTitle = computed(() => (isLive ? texts.header.title : 'Помощник СкайНэт'))
 const headerStatus = computed(() => {
   if (typing.value) return isLive ? texts.header.statusThinking : 'думает…'
@@ -185,7 +184,6 @@ function clearPhotos() {
   photoMenu.value = false
   draftPhoto.value = ''
   draftMedia = undefined
-  photoConsent.value = false
   photoError.value = ''
   for (const url of photoUrls) releasePhoto(url)
 }
@@ -216,7 +214,6 @@ async function selectPhoto(event) {
     releasePhoto(draftPhoto.value)
     draftPhoto.value = isLive ? keepPhoto(normalized) : url
     draftMedia = media
-    photoConsent.value = false
   } catch {
     if (token === photoToken) photoError.value = texts.photo.invalid
   } finally {
@@ -232,7 +229,6 @@ function removePhoto() {
   releasePhoto(draftPhoto.value)
   draftPhoto.value = ''
   draftMedia = undefined
-  photoConsent.value = false
   photoError.value = ''
   nextTick(() => attachEl.value?.focus())
 }
@@ -251,7 +247,6 @@ function sendText() {
     draft.value = ''
     draftPhoto.value = ''
     draftMedia = undefined
-    photoConsent.value = false
     photoMenu.value = false
     photoError.value = ''
     liveSend(message)
@@ -480,31 +475,13 @@ let pageLocked = false
 let savedHtmlOverflow = ''
 let savedBodyOverflow = ''
 
-/** Нижняя граница шапки сайта: чат занимает всё, что под ней.
- *  Работает и с <header>, и со sticky-nav — на skynet.ru шапка сделана навигацией. */
-function measureSiteHeader() {
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  let bottom = 0
-
-  for (const el of document.querySelectorAll('header, nav, [role="banner"]')) {
-    const r = el.getBoundingClientRect()
-    if (r.height < 24 || r.height > vh * 0.45) continue
-    if (r.width < vw * 0.5) continue
-    if (r.top > vh * 0.3) continue
-    bottom = Math.max(bottom, r.bottom)
-  }
-
-  return Math.max(0, Math.round(bottom))
-}
-
 function lockPage() {
   if (pageLocked) return
   savedScroll = window.scrollY || document.documentElement.scrollTop || 0
   savedHtmlOverflow = document.documentElement.style.overflow
   savedBodyOverflow = document.body.style.overflow
   window.scrollTo(0, 0)
-  topOffset.value = measureSiteHeader()
+  topOffset.value = measureSiteHeader(document, window)
   document.documentElement.style.setProperty('overflow', 'hidden')
   document.body.style.setProperty('overflow', 'hidden')
   pageLocked = true
@@ -586,7 +563,7 @@ function onKeydown(event) {
 }
 
 function onResize() {
-  if (open.value) topOffset.value = measureSiteHeader()
+  if (open.value) topOffset.value = measureSiteHeader(document, window)
 }
 
 function onMotionChange(event) {
@@ -916,10 +893,6 @@ onBeforeUnmount(() => {
                   <img :src="draftPhoto" :alt="texts.photo.preview" />
                   <button type="button" :aria-label="texts.photo.remove" :title="texts.photo.remove" :disabled="photoLoading" @click="removePhoto">✕</button>
                 </div>
-                <label v-if="isLive && draftPhoto" class="sa-photo-consent">
-                  <input v-model="photoConsent" type="checkbox" :disabled="busy || photoLoading" />
-                  <span>{{ texts.photo.consent }}</span>
-                </label>
                 <p v-if="photoError" class="sa-photo-error" role="alert">{{ photoError }}</p>
                 <div class="sa-input">
                   <div v-if="photosEnabled" class="sa-attach">
@@ -949,7 +922,6 @@ onBeforeUnmount(() => {
                     :disabled="busy"
                     :aria-label="draftPhoto ? texts.photo.caption : texts.placeholder"
                     @focus="photoMenu = false"
-                    @input="photoConsent = false"
                   />
                   <button class="sa-input__send" type="submit" :disabled="!canSend" :aria-label="texts.send">
                     <svg viewBox="0 0 24 24" aria-hidden="true">

@@ -119,9 +119,9 @@ for both `middleware` and `dsh`. The widget shows a paperclip next to the input 
 middleware advertises the capability in `GET /api/whoami` (`X-Skai-Chat-Photos: 1`); without the
 header the button is hidden even though the bundle supports it.
 
-- The client re-encodes the chosen image to JPEG (≤ 900 KiB, original metadata dropped), asks for
-  explicit consent, and sends the caption in `IngressMessage.text` and the photo in
-  `IngressMessage.media`.
+- The client re-encodes the chosen image to JPEG (≤ 900 KiB, original metadata dropped), does not
+  ask for a separate consent checkbox (ADR-0021), and sends the caption in `IngressMessage.text`
+  and the photo in `IngressMessage.media`.
 - Dsh validates the JPEG magic and size, then passes the image to the agent. With the flag off,
   middleware rejects media with `409`.
 
