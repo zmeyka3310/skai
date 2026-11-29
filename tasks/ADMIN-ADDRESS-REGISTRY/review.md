@@ -6,8 +6,8 @@ Blocking finding: an apartment suffix such as `28 кв. 17` could pass validatio
 
 Follow-up: the independent reviewer confirmed the blocker was closed. All three validators reject spaced/compact apartment suffixes and accept every row in the checked-in generated registry. No blockers remain.
 
-External review: pending. No merge or deploy performed.
-
 ## Autocomplete follow-up
 
-The fresh-context reviewer found one blocker: incomplete road-type words lost matches because the indexed names abbreviated `улица` and `проспект`. Owner added prefix matching against unabbreviated registry labels and regression tests. The reviewer verified the fix against the checked-in registry and confirmed no remaining blockers. External review of the corrected follow-up is pending.
+The fresh-context reviewer found one blocker: incomplete road-type words lost matches because the indexed names abbreviated `улица` and `проспект`. Owner added prefix matching against unabbreviated registry labels and regression tests. The reviewer verified the fix against the checked-in registry and confirmed no remaining blockers.
+
+External approval: the user explicitly approved revision `5bf8cfc` for merge and push to `main` after the checks passed.

@@ -1,4 +1,4 @@
-# ADMIN-ADDRESS-REGISTRY — awaiting external review
+# ADMIN-ADDRESS-REGISTRY — approved for merge
 
 Owner: OpenCode. Branch `task/admin-address-registry`, isolated worktree `skai-admin-address-registry` (base `2d15b46`).
 
