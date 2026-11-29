@@ -6,6 +6,7 @@
  * Требует Chrome с --remote-debugging-port и запущенный dev/run.mjs.
  */
 import { writeFile } from 'node:fs/promises';
+import { measureSiteHeader, siteChromeLimit } from '../src/site-header.js';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:61717/';
 // --prod: проверяем сборку для деплоя (без демо-движка)
@@ -107,17 +108,9 @@ async function checkPageAndLauncher(label) {
   check(`${label}: диалог закрыт`, launcher.dialogs === 0);
 
   const siteHeader = await evalJs(`(() => {
-    const vw = innerWidth;
-    const vh = innerHeight;
-    let bottom = 0;
-    for (const el of document.querySelectorAll('header, nav, [role="banner"]')) {
-      const r = el.getBoundingClientRect();
-      if (r.height < 24 || r.height > vh * 0.45) continue;
-      if (r.width < vw * 0.5) continue;
-      if (r.top > vh * 0.3) continue;
-      bottom = Math.max(bottom, r.bottom);
-    }
-    return { bottom: Math.round(bottom) };
+    const siteChromeLimit = ${siteChromeLimit};
+    const measureSiteHeader = ${measureSiteHeader.toString()};
+    return { bottom: measureSiteHeader(document, window) };
   })()`);
 
   await evalJs(`document.querySelector('.sa-launch').click()`);
@@ -151,7 +144,7 @@ async function checkPageAndLauncher(label) {
 /** Отправка сообщения из строки ввода. */
 async function sendMessage(text) {
   await evalJs(`(() => {
-    const input = document.querySelector('.sa-composer input:not([type="file"]):not([type="checkbox"])');
+    const input = document.querySelector('.sa-composer input:not([type="file"])');
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     setter.call(input, ${JSON.stringify(text)});
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -238,7 +231,7 @@ const reopened = await evalJs(`(() => ({
 }))()`);
 check('live: окно открывается повторно, история на месте', reopened.dialog && reopened.bubbles >= 3, `${reopened.bubbles} пузырей`);
 
-// ── 2b. Фото: прикрепление, согласие и доставка до DSH ──────────
+// ── 2b. Фото: прикрепление и доставка до DSH ────────────────────
 const photoUi = await evalJs(`(() => ({
   attach: !!document.querySelector('.sa-input__clip'),
   fileInput: !!document.querySelector('input[type=file][accept^="image/jpeg"]'),
@@ -265,21 +258,18 @@ await sleep(1400);
 
 const photoDraft = await evalJs(`(() => ({
   preview: !!document.querySelector('.sa-photo-draft img'),
-  consent: !!document.querySelector('.sa-photo-consent input'),
+  consent: !!document.querySelector('.sa-photo-consent'),
   sendDisabled: document.querySelector('.sa-input__send')?.disabled ?? null,
 }))()`);
-check('live: фото в предпросмотре, есть согласие', photoDraft.preview && photoDraft.consent, `${JSON.stringify(photoDraft)}, файл ${photoSetup.size} байт`);
-check('live: без согласия отправка заблокирована', photoDraft.sendDisabled === true, String(photoDraft.sendDisabled));
+check('live: фото в предпросмотре, отдельного согласия нет', photoDraft.preview && !photoDraft.consent, `${JSON.stringify(photoDraft)}, файл ${photoSetup.size} байт`);
+check('live: без подписи отправка заблокирована', photoDraft.sendDisabled === true, String(photoDraft.sendDisabled));
 
-// подпись вводим до согласия: ввод сбрасывает чекбокс
 await evalJs(`(() => {
-  const input = document.querySelector('.sa-composer input:not([type="file"]):not([type="checkbox"])');
+  const input = document.querySelector('.sa-composer input:not([type="file"])');
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
   setter.call(input, 'Модель роутера на наклейке');
   input.dispatchEvent(new Event('input', { bubbles: true }));
 })()`);
-await sleep(200);
-await evalJs(`document.querySelector('.sa-photo-consent input').click()`);
 await sleep(250);
 await evalJs(`document.querySelector('.sa-composer').requestSubmit()`);
 await sleep(3200);
