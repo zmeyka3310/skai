@@ -86,6 +86,7 @@ try {
   assert.equal((await fetch(`${api}/insights`)).status, 401)
   assert.equal((await fetch(`${api}/requests`)).status, 401)
   assert.equal((await fetch(`${api}/incidents`)).status, 401)
+  assert.equal((await fetch(`${api}/incident-buildings?street=test&house=1`)).status, 401)
   assert.equal((await fetch(`${api}/incidents`, { method: 'POST' })).status, 401)
   assert.equal((await fetch(`${dsh}/v1/visit/edit`, { method: 'POST' })).status, 403)
   assert.equal((await fetch(`${api}/conversations`)).status, 401)
@@ -99,7 +100,7 @@ try {
   const upgradeDesk = await (await fetch(`${api}/incidents`, { headers })).json()
   assert.doesNotMatch(JSON.stringify(upgradeDesk), /PRIVATE_MARKER/)
   assert.match(upgradeDesk.outages[0].id, /^legacy_/)
-  assert.deepEqual(upgradeDesk.outages.map(({ id, ...row }) => row), [{ ...legacyWindow, from: new Date(legacyWindow.from).toISOString(), until: new Date(legacyWindow.until).toISOString(), active: false }])
+  assert.deepEqual(upgradeDesk.outages.map(({ id, ...row }) => row), [{ ...legacyWindow, street: 'Невский проспект', house: '28', from: new Date(legacyWindow.from).toISOString(), until: new Date(legacyWindow.until).toISOString(), active: false }])
   const updates = `${api.replace('http:', 'ws:')}/updates`
   async function deniedUpgrade(headers, status, endpoint = updates) {
     const result = await new Promise((resolve, reject) => {
@@ -194,7 +195,7 @@ try {
     await pageView.setViewportSize({ width: 390, height: 844 })
     await pageView.getByRole('button', { name: 'Инциденты', exact: true }).click()
     await pageView.getByRole('heading', { name: 'Сообщения от агента' }).waitFor()
-    await pageView.getByLabel('Дом', { exact: true }).selectOption('лиговский пр|100')
+    await pageView.getByLabel('Демо-адреса', { exact: true }).selectOption('лиговский пр|100')
     await pageView.getByRole('button', { name: 'Опубликовать аварию' }).click()
     await pageView.getByText(/Авария подтверждена: Лиговский/).waitFor()
     await pageView.getByRole('button', { name: 'Завершить аварию' }).click()
@@ -459,6 +460,16 @@ try {
   const facts = async (street = 'Невский', house = '28') => (await (await fetch(`${dsh}/v1/facts/address?${new URLSearchParams({ street, house })}`)).json()).outage
   const submit = (body, source = origin) => fetch(`${api}/incidents`, { method: 'POST', headers: { ...staffHeaders, origin: source, 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const input = { action: 'create', address_key: 'невский пр|28' }
+  const lookup = query => fetch(`${api}/incident-buildings?${new URLSearchParams(query)}`, { headers: staffHeaders })
+  assert.equal((await lookup({ street: 'Тестовая', house: '1', apartment: '1' })).status, 400)
+  assert.equal((await lookup({ street: 'Тестовая', house: 'квартира 17' })).status, 400)
+  assert.equal((await lookup({ street: 'Тестовая', house: '1 кв. 17' })).status, 400)
+  const found = await lookup({ street: 'улица Тестовая', house: '1' })
+  assert.equal(found.status, 200)
+  assert.equal(found.headers.get('cache-control'), 'no-store')
+  const generated = { address_key: 'тестовая ул|1', street: 'Тестовая улица', house: '1', district: 'Тестовый' }
+  assert.deepEqual(await found.json(), { buildings: [generated], truncated: false })
+  assert.deepEqual(await (await lookup({ street: 'Тестовая', house: '999' })).json(), { buildings: [], truncated: false })
   assert.equal((await submit(input, 'http://other.example')).status, 403)
   assert.equal((await submit({ ...input, address_key: 'unknown' })).status, 400)
   assert.equal((await submit({ ...input, until: new Date(0).toISOString() })).status, 400)
@@ -466,6 +477,7 @@ try {
   const [report] = (await readDesk()).reports
   const reportedFacts = () => facts('Тестовая улица', '1')
   assert.equal(report.address_key, 'тестовая ул|1'); assert.equal(report.symptom, 'offline'); assert.equal(report.severity, 'high')
+  assert.equal(report.street, generated.street); assert.equal(report.house, generated.house)
   assert.equal(await reportedFacts(), null)
   const promote = { action: 'promote', report_id: report.id }
   assert.equal((await submit({ ...promote, report_id: 'missing' })).status, 404)
@@ -484,11 +496,23 @@ try {
     await pageView.context().addCookies([{ name: 'skai_admin_session', value: staffHeaders.cookie.split('=')[1], domain: '127.0.0.1', path: '/admin' }])
     await pageView.reload()
     await pageView.getByRole('button', { name: 'Инциденты', exact: true }).click()
+    await pageView.getByLabel('Улица', { exact: true }).fill('улица Тестовая')
+    await pageView.getByLabel('Номер дома').fill('1')
+    await pageView.getByRole('button', { name: 'Найти дом' }).click()
+    await pageView.getByLabel('Найденные дома').selectOption(generated.address_key)
+    await pageView.getByRole('button', { name: 'Опубликовать аварию' }).click()
+    await pageView.getByText('Авария подтверждена: Тестовая улица, 1.').waitFor()
+  } else assert.equal((await submit({ action: 'create', address_key: generated.address_key })).status, 201)
+  assert.equal((await reportedFacts()).until, null)
+  const generatedIncident = (await readDesk()).outages.find(row => row.address_key === generated.address_key)
+  assert.equal(generatedIncident.street, generated.street)
+  assert.equal(generatedIncident.house, generated.house)
+  if (pageView) {
     await pageView.getByRole('button', { name: 'Подтвердить по сообщению' }).click()
     await pageView.getByText('Связано с аварией', { exact: true }).waitFor()
-  } else assert.equal((await submit(promote)).status, 201)
+  } else assert.equal((await submit(promote)).status, 200)
   const id = (await readDesk()).reports[0].incident_id
-  assert.ok(id)
+  assert.equal(id, generatedIncident.id)
   const opsSnapshot = await (await fetch(`${dsh}/v1/ops/outages`)).text()
   assert.ok(!opsSnapshot.includes(report.id) && !opsSnapshot.includes(id) && !opsSnapshot.includes('report_ids'))
   assert.equal((await reportedFacts()).eta_known, false)

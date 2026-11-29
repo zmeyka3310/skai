@@ -11,7 +11,8 @@ const categories = ['SALES', 'TECH_SUPPORT', 'BILLING', 'ABUSE', 'END', 'HUMAN']
 const finishes = ['completed', 'stop', 'end_turn', 'error', 'length', 'max_tokens', 'timeout', 'cancelled', 'aborted']
 const intents = ['address_check', 'tariffs', 'router', 'lead', 'smalltalk', 'other', 'incident', 'status', 'troubleshooting', 'lk_link', 'charges', 'payment', 'tariff_change']
 const tariffs = ['start-200', 'home-500', 'gigabit-1000', 'legacy-100']
-const address = (value) => typeof value === 'string' && /^[\p{L} .-]{1,80}\|[\d]{1,5}[\d\p{L}/ .-]{0,12}$/u.test(value) ? value : null
+// DSH only writes registered buildings. Keep accepting numbered streets and locality qualifiers.
+const address = (value) => typeof value === 'string' && /^[\p{L}\d ().№-]{1,80}\|\d{1,5}\p{L}?(?: *(?:[/.-]|к(?:орп(?:ус)?\.?)?|с(?:тр(?:оение)?\.?)?) *\d{1,5}\p{L}?| +лит(?:ера)?\.? *\p{L})?$/iu.test(value) ? value : null
 const number = (value) => Number.isFinite(value) && value >= 0 ? value : null
 const pick = (value, allowed) => allowed.includes(value) ? value : null
 const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? Date.parse(value) : null

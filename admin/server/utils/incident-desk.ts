@@ -1,12 +1,19 @@
 import { request } from 'node:http'
 
 export type IncidentAction = { action: 'create', address_key: string } | { action: 'finish', id: string } | { action: 'promote', report_id: string }
-export function incidentDesk(input?: IncidentAction) {
+export type IncidentBuilding = { address_key: string, street: string, house: string, district?: string | null }
+export type IncidentBuildingResults = { buildings: IncidentBuilding[], truncated: boolean }
+
+export function incidentBuildingSearch(street: string, house: string) {
+  return incidentDesk(undefined, `/buildings?${new URLSearchParams({ street, house })}`)
+}
+
+export function incidentDesk(input?: IncidentAction, path = input ? '/outages' : '/desk') {
   const socketPath = process.env.SKAI_INCIDENT_SOCKET
   const unavailable = () => createError({ statusCode: 503, statusMessage: 'Incident desk unavailable' })
   if (!socketPath) throw unavailable()
   return new Promise<{ status: number, data: unknown }>((resolve, reject) => {
-    const req = request({ socketPath, method: input ? 'POST' : 'GET', path: input ? '/outages' : '/desk', signal: AbortSignal.timeout(4000) }, res => {
+    const req = request({ socketPath, method: input ? 'POST' : 'GET', path, signal: AbortSignal.timeout(4000) }, res => {
       const chunks: Buffer[] = []
       res.on('data', chunk => chunks.push(chunk))
       res.on('error', () => reject(unavailable()))

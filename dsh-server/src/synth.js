@@ -27,19 +27,23 @@ let ambiguous = new Map(); // street|house seen in several districts (same name,
 const reindex = () => {
   byNumber = new Map();
   for (const [houseKey, entry] of HOUSES) {
-    const number = String(entry.house).trim().toLowerCase();
+    const number = houseNumber(entry.house);
     const bucket = byNumber.get(number) ?? [];
     bucket.push([houseKey, entry]);
     byNumber.set(number, bucket);
   }
 };
 
-const findHouse = (street, house) => {
-  const number = String(house).trim().toLowerCase();
+const houseNumber = house => String(house).trim().toLowerCase();
+const houseMatches = (street, house) => {
   const core = streetCore(street);
   const types = value => (streetNorm(value).match(TYPE_WORDS) ?? []).map(word => word.trim()).join(' ');
   const requestedType = types(street);
-  const matches = [...HOUSES].filter(([, entry]) => entry.house.toLowerCase() === number && streetCore(entry.street) === core && (!requestedType || requestedType === types(entry.street)));
+  return (byNumber.get(houseNumber(house)) ?? []).filter(([, entry]) => streetCore(entry.street) === core && (!requestedType || requestedType === types(entry.street)));
+};
+
+const findHouse = (street, house) => {
+  const matches = houseMatches(street, house);
   return matches.length === 1 ? { key: matches[0][0], entry: matches[0][1] } : null;
 };
 
@@ -53,6 +57,7 @@ const HOUSE_LIST = [
 import { SKYNET_ROUTER, verdictFor } from "./routers.js";
 
 let HOUSES = new Map(HOUSE_LIST.map((house) => [key(house.street, house.house), house]));
+reindex();
 
 /** Load the generated city coverage (districts -> quarters -> houses) on top of the demo set. */
 export async function loadCoverage(file) {
@@ -107,6 +112,17 @@ export async function loadCoverage(file) {
 }
 export const isKnownBuildingKey = value => HOUSES.has(value);
 export const deskBuildings = () => HOUSE_LIST.map(({ street, house }) => ({ street, house, address_key: key(street, house) }));
+
+export function deskBuilding(addressKey) {
+  const entry = HOUSES.get(addressKey);
+  return entry ? { street: entry.street, house: entry.house, district: entry.district ?? entry.area ?? null } : null;
+}
+
+export function searchDeskBuildings(street, house) {
+  const matches = houseMatches(street, house);
+  const limit = 20;
+  return { buildings: matches.slice(0, limit).map(([address_key]) => ({ address_key, ...deskBuilding(address_key) })), truncated: matches.length > limit };
+}
 
 const TARIFFS = [
   { id: "start-200", name: "Старт", mbps: 200, technology: "fiber", price: 450, promo: { price: 350, months: 3, scope: [key("Невский проспект", "28")] } },

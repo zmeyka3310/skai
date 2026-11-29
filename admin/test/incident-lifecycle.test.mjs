@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { activeOutage, changeIncident, deskOutages, loadOutages, setOutage } from '../../dsh-server/src/synth.js'
+import { activeOutage, changeIncident, deskOutages, loadCoverage, loadOutages, lookupAddress, searchDeskBuildings, setOutage } from '../../dsh-server/src/synth.js'
 
 test('unscheduled incident and a scheduled outage coexist; promotion preserves an existing ETA', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'outage-overlap-'))
@@ -26,4 +26,22 @@ test('unscheduled incident and a scheduled outage coexist; promotion preserves a
   const facts = activeOutage(address_key, now + 4000)
   assert.equal(facts.from, from); assert.equal(facts.until, until); assert.equal(facts.eta_known, true)
   assert.equal(activeOutage(address_key, now + 60000), null)
+})
+
+test('staff search uses canonical address matching and caps the number of candidates', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'desk-lookup-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const houses = Array.from({ length: 21 }, (_, i) => ({ street: `${'улица '.repeat(i)}Тестовая`, house: '1' }))
+  const file = join(dir, 'coverage.json')
+  await writeFile(file, JSON.stringify({ districts: [{ name: 'Тестовый', quarters: [{ houses }] }] }))
+  await loadCoverage(file)
+  assert.deepEqual(searchDeskBuildings('проспект Невский', '28'), { buildings: [
+    { address_key: 'невский пр|28', street: 'Невский проспект', house: '28', district: 'Центральный' },
+  ], truncated: false })
+  assert.equal(lookupAddress({ street: 'Тестовая', house: '1' }).known, false)
+  const results = searchDeskBuildings('Тестовая', '1')
+  assert.equal(results.buildings.length, 20)
+  assert.equal(results.truncated, true)
+  assert.equal(new Set(results.buildings.map(row => row.address_key)).size, 20)
+  assert.deepEqual(searchDeskBuildings('Тестовая', '2'), { buildings: [], truncated: false })
 })
